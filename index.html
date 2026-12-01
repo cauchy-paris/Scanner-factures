@@ -181,7 +181,7 @@ a.btn{text-decoration:none}
 .tname{font-family:var(--f-mono);font-size:13px;color:var(--fg);overflow-wrap:anywhere;text-decoration:none}
 a.tname{color:var(--accent)}
 .wrap>.queue{order:5}
-#qontoBox{order:0}
+#qontoBox,#runBoxPhotos{order:0}
 .tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:4px;background:var(--sunken);border-radius:12px}
 .tabs button{flex:1;border:0;background:transparent;color:var(--muted);font:inherit;font-weight:600;padding:10px 8px;border-radius:9px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px}
 .tabs button svg{width:18px;height:18px;flex:none}
@@ -306,7 +306,23 @@ body:not([data-tab="onedrive"]) .tab-onedrive,body:not([data-tab="gmail"]) .tab-
   </section>
 
 
-  <section class="track tab-photos" id="runBoxPhotos" style="order:0" aria-labelledby="runPhotosTitle">
+  <div class="actions tab-photos">
+    <label class="btn primary big" for="camInput">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.6"/></svg>
+      Prendre une photo
+      <small>Cadrage automatique, ajustable</small>
+      <input id="camInput" type="file" accept="image/*" capture="environment">
+    </label>
+    <label class="btn big" for="fileInput">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5"/><path d="M4 14v5h16v-5"/></svg>
+      Importer des fichiers
+      <small>Photos ou PDF, un ou plusieurs</small>
+      <input id="fileInput" type="file" accept="image/*,application/pdf,.pdf" multiple>
+    </label>
+  </div>
+  <div class="drop tab-photos" id="drop">Ou glissez ici vos photos et PDF, un par un ou par lots.</div>
+
+  <section class="track tab-photos" id="runBoxPhotos" aria-labelledby="runPhotosTitle">
     <div class="inbox">
       <div class="ibtop">
         <div class="info">
@@ -334,21 +350,6 @@ body:not([data-tab="onedrive"]) .tab-onedrive,body:not([data-tab="gmail"]) .tab-
     </button>
   </section>
   <section class="track tab-qonto" id="qontoBox" hidden aria-labelledby="qontoTitle">
-    <div class="inbox" id="virBox">
-      <div class="ibtop">
-        <div class="info">
-          <div class="label">Virements fournisseurs à valider</div>
-          <div class="ibcount" id="virCount">…</div>
-        </div>
-        <button class="btn ghost small" id="virRefresh" type="button">Actualiser</button>
-      </div>
-      <a class="btn primary bigrun" id="virGo" href="#" target="_blank" rel="noopener">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
-        Validation virement
-      </a>
-      <div class="hint">Pour chaque facture fournisseur non payée, le traitement prépare la demande de virement sur Qonto (IBAN, montant, facture jointe). Rien ne part sans votre validation sur Qonto, avec votre double authentification.</div>
-      <div class="tlist" id="virList"></div>
-    </div>
     <div class="qhead">
       <div class="label" id="qontoTitle">Factures reçues sur Qonto</div>
     </div>
@@ -368,26 +369,26 @@ body:not([data-tab="onedrive"]) .tab-onedrive,body:not([data-tab="gmail"]) .tab-
       </button>
       <div class="hint" id="qontoMsg">Récupère les factures électroniques déposées par les fournisseurs sur Qonto pendant la période choisie et les ajoute au tableau, sans doublon. Vérifié aussi chaque matin à 7 h 38 (7 derniers jours).</div>
     </div>
+    <div class="inbox" id="virBox">
+      <div class="ibtop">
+        <div class="info">
+          <div class="label">Virements fournisseurs à valider</div>
+          <div class="ibcount" id="virCount">…</div>
+        </div>
+        <button class="btn ghost small" id="virRefresh" type="button">Actualiser</button>
+      </div>
+      <a class="btn primary bigrun" id="virGo" href="#" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+        Validation virement
+      </a>
+      <div class="hint">Pour chaque facture fournisseur non payée, le traitement prépare la demande de virement sur Qonto (IBAN, montant, facture jointe). Rien ne part sans votre validation sur Qonto, avec votre double authentification.</div>
+      <div class="tlist" id="virList"></div>
+    </div>
+    <div class="qhead"><div class="label">Factures Qonto importées</div></div>
     <div class="errbox" id="qontoErrors" hidden></div>
     <div class="hint" id="qontoInfo"></div>
     <div class="tlist" id="qontoList"></div>
   </section>
-
-  <div class="actions tab-photos">
-    <label class="btn primary big" for="camInput">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.6"/></svg>
-      Prendre une photo
-      <small>Cadrage automatique, ajustable</small>
-      <input id="camInput" type="file" accept="image/*" capture="environment">
-    </label>
-    <label class="btn big" for="fileInput">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5"/><path d="M4 14v5h16v-5"/></svg>
-      Importer des fichiers
-      <small>Photos ou PDF, un ou plusieurs</small>
-      <input id="fileInput" type="file" accept="image/*,application/pdf,.pdf" multiple>
-    </label>
-  </div>
-  <div class="drop tab-photos" id="drop">Ou glissez ici vos photos et PDF, un par un ou par lots.</div>
 
   <div class="opts tab-photos">
     <label><input type="checkbox" id="optPdf"> Convertir les photos en PDF (non lisible par le traitement automatique)</label>
