@@ -454,11 +454,24 @@ function pieceBar(p){
     if (kind === "facture" ? !p.fac : !p.devis) continue;
     const b = document.createElement("button"); b.type = "button"; b.className = "btn ghost small piece " + cls;
     b.textContent = kind === "intervention" && inter ? label + " " + inter.slice(7) : kind === "facture" ? label + " " + p.fac.slice(7) : kind === "devis" ? label + " " + p.devis.slice(7) : label;
-    if (!itsServeur()) { b.disabled = true; b.title = "Aperçu disponible quand ITS est relié dans ⚙ Configuration"; }
+    if (!itsServeur()) { b.classList.add("off"); b.title = "Identifiant ITS à saisir dans ⚙ Configuration"; b.onclick = () => { if (confirm("Pour ouvrir le " + label.toLowerCase() + ", Scanner doit lire ITS.\n\nSaisissez votre identifiant ITS dans ⚙ Configuration (section ITS). Ouvrir la configuration maintenant ?")) $("cfgBtn").click(); }; }
     else { b.title = "Aperçu du PDF depuis ITS"; b.onclick = () => voirPiece(kind, q, b); }
     bar.append(b);
   }
   return bar;
+}
+
+// Ligne compacte d'un registre : un clic déplie le détail et les boutons des pièces (état gardé entre deux affichages)
+const regOpen = new Set();
+function regItem(key, head, amount, body){
+  const d = document.createElement("details"); d.className = "reg"; d.open = regOpen.has(key);
+  const sm = document.createElement("summary");
+  const a = document.createElement("span"); a.className = "rh"; a.append(...head);
+  const mt = document.createElement("span"); mt.className = "mt"; mt.textContent = amount;
+  sm.append(a, mt); d.append(sm);
+  const inner = document.createElement("div"); inner.className = "rb"; inner.append(...body); d.append(inner);
+  d.ontoggle = () => { if (d.open) regOpen.add(key); else regOpen.delete(key); };
+  return d;
 }
 
 /* ---------- Registre : tous les BC et leurs factures, avec recherche, filtre et tri ---------- */
@@ -490,16 +503,13 @@ function renderRegistre(){
   $("regCount").textContent = rows.length + " ligne" + (rows.length > 1 ? "s" : "") + " · " + eur(rows.reduce((s, r) => s + (+r.ttc || 0), 0)) + " TTC";
   box.textContent = "";
   for (const r of rows.slice(0, 150)) {
-    const el = document.createElement("div"); el.className = "reg";
-    const a = document.createElement("div"); const b = document.createElement("b"); b.textContent = "BC " + r.bc; a.append(b);
-    if (r.fac) a.append(" → ", Object.assign(document.createElement("b"), { textContent: r.fac }));
-    const st = REG_ST[r.grp] || [r.st, ""]; a.append(" ", chip(st[0], st[1]));
-    const mt = document.createElement("div"); mt.className = "mt"; mt.textContent = r.ttc != null ? eur(r.ttc) : "";
+    const head = [Object.assign(document.createElement("b"), { textContent: "BC " + r.bc })];
+    if (r.fac) head.push(" → ", Object.assign(document.createElement("b"), { textContent: r.fac }));
+    const st = REG_ST[r.grp] || [r.st, ""]; head.push(" ", chip(st[0], st[1]));
     const sub = document.createElement("div"); sub.className = "sub";
     sub.textContent = [r.date ? new Date(r.date + "T12:00").toLocaleDateString("fr-FR") : "", r.devis, r.objet, r.facTtc != null && r.ttc != null && Math.abs(r.facTtc - r.ttc) >= 0.005 ? "facture " + eur(r.facTtc) : ""].filter(Boolean).join(" · ");
     if (r.dossier) { sub.append(" "); const l = document.createElement("a"); l.href = r.dossier; l.target = "_blank"; l.rel = "noopener"; l.textContent = "Dossier"; sub.append(l); }
-    const pb = pieceBar({ bc: r.pdf, devis: r.devis, fac: r.fac, objet: r.objet }); pb.style.gridColumn = "1/-1";
-    el.append(a, mt, sub, pb); box.append(el);
+    box.append(regItem("v:" + r.bc + ":" + r.fac, head, r.ttc != null ? eur(r.ttc) : "", [sub, pieceBar({ bc: r.pdf, devis: r.devis, fac: r.fac, objet: r.objet })]));
   }
   if (rows.length > 150) { const p = document.createElement("div"); p.className = "hint"; p.textContent = "150 premières lignes affichées : précisez la recherche."; box.append(p); }
   if (!rows.length) { const p = document.createElement("div"); p.className = "hint"; p.textContent = bcLedger === null ? "Chargement…" : "Aucun résultat."; box.append(p); }
@@ -517,7 +527,7 @@ function initVentes(){
   $("itsBookmark").onclick = ev => { ev.preventDefault(); alert("Glissez ce bouton dans la barre des favoris de Chrome (une seule fois). Ensuite, dans l'onglet ITS ouvert par Scanner, cliquez sur ce favori."); };
   $("bcScan").onclick = () => detectBc(true);
   $("bcGo").onclick = facturerSelection;
-  for (const id of ["regQ", "regSt", "regSort"]) { $(id).oninput = renderRegistre; $(id).onchange = renderRegistre; }
+  for (const id of ["regQ", "regSt", "regSort"]) { if (id.endsWith("Q")) $(id).oninput = renderRegistre; else $(id).onchange = renderRegistre; }   // pas de « change » sur la recherche : il redessinerait la liste au moment du clic
   $("bcOutlook").onclick = allowOutlook;
   $("bcChorus").href = CHORUS_URL;
   $("bcShowIgnored").onclick = async () => { for (const e of Object.values(bcLedger.bc)) if (e.statut === "ignore") setBc(e.bc, { statut: e.avant || "nouveau" }); renderVentes(); await saveBcLedger(); };
