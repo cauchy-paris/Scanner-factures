@@ -21,7 +21,7 @@ img{max-width:100%}
 :root{
   --bg:#eef1f5; --surface:#ffffff; --sunken:#e3e8ef; --fg:#14202e; --muted:#5b6878; --line:#cfd7e2;
   --accent:#1d4ed8; --accent-fg:#ffffff; --accent-soft:#dbe5fb;
-  --c-photos:#1d4ed8; --c-photos-soft:#dbe5fb; --c-qonto:#6d28d9; --c-qonto-soft:#ebe3fd; --c-onedrive:#0f766e; --c-onedrive-soft:#d5f0ec; --c-gmail:#c2410c; --c-gmail-soft:#fde4d6; --c-ventes:#0e7490; --c-ventes-soft:#d3eef4; --tab-fg:#ffffff;
+  --c-photos:#1d4ed8; --c-photos-soft:#dbe5fb; --c-qonto:#6d28d9; --c-qonto-soft:#ebe3fd; --c-onedrive:#0f766e; --c-onedrive-soft:#d5f0ec; --c-gmail:#c2410c; --c-gmail-soft:#fde4d6; --c-ventes:#0e7490; --c-ventes-soft:#d3eef4; --c-afaire:#334155; --c-afaire-soft:#e2e8f0; --tab-fg:#ffffff;
   --ok:#137a43; --ok-soft:#d7f0e1; --warn:#9a5b00; --warn-soft:#fcecd0; --err:#b42318; --err-soft:#fbe0dd;
   --shade:rgba(10,18,30,.72);
   --f-ui:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
@@ -30,13 +30,13 @@ img{max-width:100%}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
   --bg:#0f151d; --surface:#18212c; --sunken:#111821; --fg:#e6ebf2; --muted:#93a0b2; --line:#2b3744;
   --accent:#6e9bff; --accent-fg:#0b1220; --accent-soft:#1d2c4a;
-  --c-photos:#6e9bff; --c-photos-soft:#1d2c4a; --c-qonto:#b69cff; --c-qonto-soft:#2c2347; --c-onedrive:#3fc1b0; --c-onedrive-soft:#123631; --c-gmail:#ff9a6b; --c-gmail-soft:#42261a; --c-ventes:#4cc3d9; --c-ventes-soft:#123640; --tab-fg:#0b1220;
+  --c-photos:#6e9bff; --c-photos-soft:#1d2c4a; --c-qonto:#b69cff; --c-qonto-soft:#2c2347; --c-onedrive:#3fc1b0; --c-onedrive-soft:#123631; --c-gmail:#ff9a6b; --c-gmail-soft:#42261a; --c-ventes:#4cc3d9; --c-ventes-soft:#123640; --c-afaire:#cbd5e1; --c-afaire-soft:#263040; --tab-fg:#0b1220;
   --ok:#52c98a; --ok-soft:#163626; --warn:#e7a948; --warn-soft:#3a2a10; --err:#ff8a7d; --err-soft:#3d1a17;
   --shade:rgba(0,0,0,.8); color-scheme:dark}}
 :root[data-theme="dark"]{
   --bg:#0f151d; --surface:#18212c; --sunken:#111821; --fg:#e6ebf2; --muted:#93a0b2; --line:#2b3744;
   --accent:#6e9bff; --accent-fg:#0b1220; --accent-soft:#1d2c4a;
-  --c-photos:#6e9bff; --c-photos-soft:#1d2c4a; --c-qonto:#b69cff; --c-qonto-soft:#2c2347; --c-onedrive:#3fc1b0; --c-onedrive-soft:#123631; --c-gmail:#ff9a6b; --c-gmail-soft:#42261a; --c-ventes:#4cc3d9; --c-ventes-soft:#123640; --tab-fg:#0b1220;
+  --c-photos:#6e9bff; --c-photos-soft:#1d2c4a; --c-qonto:#b69cff; --c-qonto-soft:#2c2347; --c-onedrive:#3fc1b0; --c-onedrive-soft:#123631; --c-gmail:#ff9a6b; --c-gmail-soft:#42261a; --c-ventes:#4cc3d9; --c-ventes-soft:#123640; --c-afaire:#cbd5e1; --c-afaire-soft:#263040; --tab-fg:#0b1220;
   --ok:#52c98a; --ok-soft:#163626; --warn:#e7a948; --warn-soft:#3a2a10; --err:#ff8a7d; --err-soft:#3d1a17;
   --shade:rgba(0,0,0,.8); color-scheme:dark}
 [hidden]{display:none!important}
@@ -182,7 +182,7 @@ a.btn{text-decoration:none}
 a.tname{color:var(--accent)}
 .wrap>.queue{order:5}
 #qontoBox,#runBoxPhotos{order:0}
-.tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;padding:4px;background:var(--sunken);border-radius:12px}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:4px;background:var(--sunken);border-radius:12px}
 .tabs button{flex:1;border:0;background:transparent;color:var(--muted);font:inherit;font-weight:600;padding:10px 8px;border-radius:9px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px}
 .tabs button svg{width:18px;height:18px;flex:none}
 .tabs button[data-tab]{--tc:var(--c-photos);--ts:var(--c-photos-soft);color:var(--tc)}
@@ -190,6 +190,10 @@ a.tname{color:var(--accent)}
 .tabs button[data-tab="onedrive"]{--tc:var(--c-onedrive);--ts:var(--c-onedrive-soft)}
 .tabs button[data-tab="gmail"]{--tc:var(--c-gmail);--ts:var(--c-gmail-soft)}
 .tabs button[data-tab="ventes"]{--tc:var(--c-ventes);--ts:var(--c-ventes-soft)}
+.tabs button[data-group="afaire"]{--tc:var(--c-afaire);--ts:var(--c-afaire-soft)}
+.tabs button[data-group="achats"]{--tc:var(--c-photos);--ts:var(--c-photos-soft)}
+.tabs button[data-group="ventes"]{--tc:var(--c-ventes);--ts:var(--c-ventes-soft)}
+.tabs button[data-group="banque"]{--tc:var(--c-qonto);--ts:var(--c-qonto-soft)}
 .tabs button[data-tab]:hover{background:var(--ts)}
 .tabs button[aria-selected="true"]{background:var(--tc);color:var(--tab-fg);box-shadow:0 1px 3px rgba(0,0,0,.18)}
 .tabs button[aria-selected="true"]:hover{background:var(--tc)}
@@ -198,11 +202,24 @@ body[data-tab="qonto"]{--accent:var(--c-qonto);--accent-soft:var(--c-qonto-soft)
 body[data-tab="onedrive"]{--accent:var(--c-onedrive);--accent-soft:var(--c-onedrive-soft)}
 body[data-tab="gmail"]{--accent:var(--c-gmail);--accent-soft:var(--c-gmail-soft)}
 body[data-tab="ventes"]{--accent:var(--c-ventes);--accent-soft:var(--c-ventes-soft)}
+body[data-tab="afaire"]{--accent:var(--c-afaire);--accent-soft:var(--c-afaire-soft)}
+body[data-tab="banque"]{--accent:var(--c-qonto);--accent-soft:var(--c-qonto-soft)}
+.subtabs{grid-template-columns:repeat(4,1fr);margin-top:-6px;background:transparent;padding:0}
+.subtabs button{font-weight:500;font-size:14px;padding:7px 6px}
+body:not([data-group="achats"]) .tab-achats,body:not([data-tab="afaire"]) .tab-afaire,body:not([data-tab="banque"]) .tab-banque{display:none!important}
+.todo{display:flex;flex-direction:column;gap:8px}
+.todo a.trow{display:flex;flex-direction:row;align-items:center;text-align:left;gap:12px;text-decoration:none;color:inherit;cursor:pointer}
+.todo .n{min-width:40px;height:40px;border-radius:10px;display:grid;place-items:center;font-weight:700;font-size:18px;background:var(--accent-soft);color:var(--accent)}
+.todo .n.zero{background:var(--sunken);color:var(--muted)}
+.todo .t{flex:1;min-width:0}.todo .t b{display:block}.todo .t small{color:var(--muted)}
+.todo .go{color:var(--muted);font-size:14px;white-space:nowrap}
+.srcs{display:flex;flex-wrap:wrap;gap:6px 14px}.srcs label{display:inline-flex;gap:6px;align-items:center}
+.quick{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 body[data-tab] .btn.primary{color:var(--tab-fg)}
 body[data-tab] .inbox,body[data-tab] .dest{border-top:4px solid var(--accent)}
 body[data-tab] .tabs{box-shadow:inset 0 -3px 0 var(--accent)}
 .tabs button{min-width:0}
-@media (max-width:600px){.tabs{grid-template-columns:repeat(3,1fr)}.tabs button{padding:9px 6px}}
+@media (max-width:600px){.tabs{grid-template-columns:repeat(4,1fr)}.tabs button{padding:9px 4px;gap:4px;font-size:14px}.tabs button svg{display:none}.subtabs button{font-size:13px}}
 body:not([data-tab="photos"]) .tab-photos,body:not([data-tab="qonto"]) .tab-qonto,
 body:not([data-tab="onedrive"]) .tab-onedrive,body:not([data-tab="gmail"]) .tab-gmail,body:not([data-tab="ventes"]) .tab-ventes{display:none!important}
 .tbadge{background:var(--err);color:#fff;border-radius:999px;font-size:11px;padding:1px 7px;margin-left:2px}
@@ -218,7 +235,7 @@ body:not([data-tab="onedrive"]) .tab-onedrive,body:not([data-tab="gmail"]) .tab-
 .errbox .motif{border-left-color:#dc2626}
 </style>
 </head>
-<body data-tab="photos">
+<body data-tab="afaire" data-group="afaire">
 <div class="wrap">
   <header class="top">
     <div>
@@ -240,27 +257,87 @@ body:not([data-tab="onedrive"]) .tab-onedrive,body:not([data-tab="gmail"]) .tab-
   <div id="banner" class="banner" hidden></div>
 
   <nav class="tabs" id="tabs" role="tablist" aria-label="Sections">
-    <button type="button" role="tab" id="tabPhotos" data-tab="photos" aria-selected="true">
+    <button type="button" role="tab" id="tabAfaire" data-tab="afaire" data-group="afaire" aria-controls="afaireBox" aria-selected="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+      À faire <span class="tbadge" id="tabAfaireBadge" hidden></span>
+    </button>
+    <button type="button" role="tab" id="tabAchats" data-tab="photos" data-group="achats" aria-selected="false">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.6"/></svg>
-      Photos et fichiers
+      Achats
     </button>
-    <button type="button" role="tab" id="tabQonto" data-tab="qonto" aria-controls="qontoBox" aria-selected="false">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19h14"/></svg>
-      Factures Qonto
-    </button>
-    <button type="button" role="tab" id="tabOnedrive" data-tab="onedrive" aria-controls="odBox" aria-selected="false">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-      OneDrive
-    </button>
-    <button type="button" role="tab" id="tabGmail" data-tab="gmail" aria-controls="mailBox" aria-selected="false">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5L12 13l8.5-6.5"/></svg>
-      Gmail
-    </button>
-    <button type="button" role="tab" id="tabVentes" data-tab="ventes" aria-controls="ventesBox" aria-selected="false">
+    <button type="button" role="tab" id="tabVentes" data-tab="ventes" data-group="ventes" aria-controls="ventesBox" aria-selected="false">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></svg>
       Ventes <span class="tbadge" id="tabVentesBadge" hidden></span>
     </button>
+    <button type="button" role="tab" id="tabBanque" data-tab="banque" data-group="banque" aria-controls="banqueBox" aria-selected="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/></svg>
+      Banque
+    </button>
   </nav>
+  <nav class="tabs subtabs tab-achats" id="subtabs" role="tablist" aria-label="Achats">
+    <button type="button" role="tab" id="tabPhotos" data-tab="photos" aria-selected="false">Photos et fichiers</button>
+    <button type="button" role="tab" id="tabOnedrive" data-tab="onedrive" aria-controls="odBox" aria-selected="false">OneDrive</button>
+    <button type="button" role="tab" id="tabGmail" data-tab="gmail" aria-controls="mailBox" aria-selected="false">Mails Gmail</button>
+    <button type="button" role="tab" id="tabQonto" data-tab="qonto" aria-controls="qontoBox" aria-selected="false">E-factures Qonto</button>
+  </nav>
+
+  <section class="track tab-afaire" id="afaireBox" hidden aria-labelledby="afTitle">
+    <div class="quick">
+      <label class="btn primary big" for="camInput">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.6"/></svg>
+        Prendre une photo
+      </label>
+      <label class="btn big" for="fileInput">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5"/><path d="M4 14v5h16v-5"/></svg>
+        Importer des fichiers
+      </label>
+    </div>
+    <div class="inbox">
+      <div class="label" id="afTitle">Tout traiter maintenant</div>
+      <div class="period" id="toutPeriod" role="group" aria-label="Période à traiter">
+        <div class="plabel">Période (mails et e-factures)</div>
+        <div class="pchips"></div>
+        <div class="prange" hidden>
+          <label>Du <input type="date" data-k="from"></label>
+          <label>au <input type="date" data-k="to"></label>
+        </div>
+        <div class="hint" data-k="info"></div>
+      </div>
+      <div class="srcs" role="group" aria-label="Sources">
+        <label><input type="checkbox" id="srcOnedrive" checked disabled> OneDrive « À traiter » <span class="hint" id="srcOdCount"></span></label>
+        <label><input type="checkbox" id="srcGmail" checked> Mails Gmail</label>
+        <label><input type="checkbox" id="srcQonto" checked> E-factures Qonto</label>
+        <label><input type="checkbox" id="srcBc" checked> Bons de commande</label>
+      </div>
+      <button class="btn primary bigrun" id="toutGo" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 4.5v15l12-7.5z"/></svg>
+        Lancer
+      </button>
+      <div class="hint" id="toutMsg">Un seul lancement pour tout : import des mails et des e-factures de la période, recherche des nouveaux BC, puis traitement de « À traiter » (renommage, rangement, tableau, rapprochement Qonto). Passage automatique chaque matin à 7 h 38. Chaque source garde aussi son bouton dans Achats.</div>
+    </div>
+    <div class="qhead"><div class="label">En attente de vous</div></div>
+    <div class="todo" id="todoList"></div>
+  </section>
+
+  <section class="track tab-banque" id="banqueBox" hidden aria-labelledby="bqTitle">
+    <div class="qhead"><div class="label" id="bqTitle">Banque Qonto</div><a class="btn ghost small" id="bqQonto" href="https://app.qonto.com/" target="_blank" rel="noopener">Ouvrir Qonto</a></div>
+    <div class="inbox" id="virBox">
+      <div class="ibtop">
+        <div class="info">
+          <div class="label">Virements fournisseurs à valider</div>
+          <div class="ibcount" id="virCount">…</div>
+        </div>
+        <button class="btn ghost small" id="virRefresh" type="button">Actualiser</button>
+      </div>
+      <a class="btn primary bigrun" id="virGo" href="#" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+        Validation virement
+      </a>
+      <div class="hint">Pour chaque facture fournisseur non payée, le traitement prépare la demande de virement sur Qonto (IBAN, montant, facture jointe). Rien ne part sans votre validation sur Qonto, avec votre double authentification.</div>
+      <div class="tlist" id="virList"></div>
+    </div>
+    <div class="hint">Les justificatifs sont joints automatiquement sur Qonto à chaque traitement. Les e-factures déposées par les fournisseurs sur Qonto sont dans Achats › E-factures Qonto.</div>
+  </section>
 
   <section class="track tab-onedrive" id="odBox" hidden aria-labelledby="odTitle">
     <div class="inbox">
@@ -410,21 +487,6 @@ body:not([data-tab="onedrive"]) .tab-onedrive,body:not([data-tab="gmail"]) .tab-
       </button>
       <div class="hint" id="qontoMsg">Récupère les factures électroniques déposées par les fournisseurs sur Qonto pendant la période choisie et les ajoute au tableau, sans doublon. Vérifié aussi chaque matin à 7 h 38 (7 derniers jours).</div>
     </div>
-    <div class="inbox" id="virBox">
-      <div class="ibtop">
-        <div class="info">
-          <div class="label">Virements fournisseurs à valider</div>
-          <div class="ibcount" id="virCount">…</div>
-        </div>
-        <button class="btn ghost small" id="virRefresh" type="button">Actualiser</button>
-      </div>
-      <a class="btn primary bigrun" id="virGo" href="#" target="_blank" rel="noopener">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
-        Validation virement
-      </a>
-      <div class="hint">Pour chaque facture fournisseur non payée, le traitement prépare la demande de virement sur Qonto (IBAN, montant, facture jointe). Rien ne part sans votre validation sur Qonto, avec votre double authentification.</div>
-      <div class="tlist" id="virList"></div>
-    </div>
     <div class="qhead"><div class="label">Factures Qonto importées</div></div>
     <div class="errbox" id="qontoErrors" hidden></div>
     <div class="hint" id="qontoInfo"></div>
@@ -541,6 +603,7 @@ body:not([data-tab="onedrive"]) .tab-onedrive,body:not([data-tab="gmail"]) .tab-
 <script src="config.js"></script>
 <script src="app.js"></script>
 <script src="ventes.js"></script>
+<script src="accueil.js"></script>
 <script>
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>
