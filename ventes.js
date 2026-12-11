@@ -393,7 +393,7 @@ function renderVentes(){
     if (withBox) { const cb = document.createElement("input"); cb.type = "checkbox"; cb.dataset.bc = e.bc; cb.checked = cmp.ok && (e.statut || "nouveau") === "nouveau"; cb.disabled = bcBusy || e.statut === "en_cours"; cb.onchange = updateGo; cb.setAttribute("aria-label", "Facturer le BC " + e.bc); lab.append(cb); }
     const nm = document.createElement("span"); nm.className = "tname"; nm.textContent = "BC " + e.bc + " · " + ((its.devis[e.devisRef] && its.devis[e.devisRef].objet) || e.designation || "");
     lab.append(nm); top.append(lab);
-    if (e.pdf && e.pdf.url) { const a = document.createElement("a"); a.href = e.pdf.url; a.target = "_blank"; a.rel = "noopener"; a.className = "btn ghost small"; a.textContent = "PDF"; top.append(a); }
+
     const chips = document.createElement("div"); chips.className = "row";
     const st = ST[e.statut || "nouveau"] || [e.statut, ""];
     chips.append(chip(st[0], st[1]), chip("BC " + eur(e.ttc) + " TTC"));
@@ -404,7 +404,7 @@ function renderVentes(){
     if (["depose", "range"].includes(e.statut) && e.certificat === false) chips.append(chip("Certificat à récupérer sur Chorus", "warn"));
     if (e.chorus && e.chorus.avant) chips.append(chip("Déposée avant l'appli"));
     if (e.dossier && e.dossier.url) { const a = document.createElement("a"); a.href = e.dossier.url; a.target = "_blank"; a.rel = "noopener"; a.className = "pill"; a.textContent = "Dossier : " + e.dossier.lieu; chips.append(a); }
-    el.append(top, chips);
+    el.append(top, chips, pieceBar({ bc: e.pdf && e.pdf.url, devis: e.devisRef, fac: (e.facture && e.facture.numero) || ((its.factures[e.bc] || [])[0] || {}).numero, objet: (its.devis[e.devisRef] || {}).objet }));
     if (e.motif) el.append(motifLine(e.motif));
     const acts = document.createElement("div"); acts.className = "row";
     if (e.statut === "facture_its") acts.append(mkBtn("Déposer sur Chorus", () => deposerSeul(e), bcBusy));
@@ -425,6 +425,42 @@ function renderVentes(){
   updateGo();
   renderRegistre();
 }
+/* ---------- Aperçu des pièces pour le contrôle : intervention, devis, BC, facture ---------- */
+const PIECES = [["intervention", "Intervention", "p-inter"], ["devis", "Devis", "p-devis"], ["bc", "Bon de commande", "p-bc"], ["facture", "Facture", "p-fac"]];
+const pieceCache = {};
+async function voirPiece(kind, q, btn){
+  const key = kind + ":" + (q.facture || q.devis || q.intervention);
+  const w = window.open("", "_blank");   // ouverte tout de suite (sinon bloquée par le navigateur)
+  if (w) { w.document.title = "Chargement…"; w.document.body.textContent = "Chargement de la pièce depuis ITS… (jusqu'à 1 minute si le service était en veille)"; }
+  const old = btn.textContent; btn.disabled = true; btn.textContent = "…";
+  try {
+    if (!pieceCache[key]) {
+      const r = await gmailCall("/its/piece", Object.assign({ blob: itsCfg.blob, kind }, q));
+      pieceCache[key] = URL.createObjectURL(new Blob([b64Buf(r.base64)], { type: "application/pdf" }));
+    }
+    if (w) w.location.href = pieceCache[key]; else window.open(pieceCache[key], "_blank");
+  } catch(x) { if (w) w.document.body.textContent = "Pièce indisponible : " + (x.message || x); else alert("Pièce indisponible : " + (x.message || x)); }
+  finally { btn.disabled = false; btn.textContent = old; }
+}
+function pieceBar(p){
+  const bar = document.createElement("div"); bar.className = "row pieces";
+  const inter = (String(p.objet || "").match(/I-\d{4}-\d+/) || [])[0] || "";
+  for (const [kind, label, cls] of PIECES) {
+    if (kind === "bc") {
+      if (!p.bc) continue;
+      const a = document.createElement("a"); a.href = p.bc; a.target = "_blank"; a.rel = "noopener"; a.className = "btn ghost small piece " + cls; a.textContent = label; a.title = "Ouvrir le bon de commande (PDF)"; bar.append(a); continue;
+    }
+    const q = kind === "facture" ? { facture: p.fac } : kind === "devis" ? { devis: p.devis } : { devis: p.devis, intervention: inter };
+    if (kind === "facture" ? !p.fac : !p.devis) continue;
+    const b = document.createElement("button"); b.type = "button"; b.className = "btn ghost small piece " + cls;
+    b.textContent = kind === "intervention" && inter ? label + " " + inter.slice(7) : kind === "facture" ? label + " " + p.fac.slice(7) : kind === "devis" ? label + " " + p.devis.slice(7) : label;
+    if (!itsServeur()) { b.disabled = true; b.title = "Aperçu disponible quand ITS est relié dans ⚙ Configuration"; }
+    else { b.title = "Aperçu du PDF depuis ITS"; b.onclick = () => voirPiece(kind, q, b); }
+    bar.append(b);
+  }
+  return bar;
+}
+
 /* ---------- Registre : tous les BC et leurs factures, avec recherche, filtre et tri ---------- */
 function regRows(){
   const rows = [], seen = new Set();
@@ -461,8 +497,9 @@ function renderRegistre(){
     const mt = document.createElement("div"); mt.className = "mt"; mt.textContent = r.ttc != null ? eur(r.ttc) : "";
     const sub = document.createElement("div"); sub.className = "sub";
     sub.textContent = [r.date ? new Date(r.date + "T12:00").toLocaleDateString("fr-FR") : "", r.devis, r.objet, r.facTtc != null && r.ttc != null && Math.abs(r.facTtc - r.ttc) >= 0.005 ? "facture " + eur(r.facTtc) : ""].filter(Boolean).join(" · ");
-    for (const [u, t] of [[r.pdf, "BC (PDF)"], [r.dossier, "Dossier"]]) if (u) { sub.append(" "); const l = document.createElement("a"); l.href = u; l.target = "_blank"; l.rel = "noopener"; l.textContent = t; sub.append(l); }
-    el.append(a, mt, sub); box.append(el);
+    if (r.dossier) { sub.append(" "); const l = document.createElement("a"); l.href = r.dossier; l.target = "_blank"; l.rel = "noopener"; l.textContent = "Dossier"; sub.append(l); }
+    const pb = pieceBar({ bc: r.pdf, devis: r.devis, fac: r.fac, objet: r.objet }); pb.style.gridColumn = "1/-1";
+    el.append(a, mt, sub, pb); box.append(el);
   }
   if (rows.length > 150) { const p = document.createElement("div"); p.className = "hint"; p.textContent = "150 premières lignes affichées : précisez la recherche."; box.append(p); }
   if (!rows.length) { const p = document.createElement("div"); p.className = "hint"; p.textContent = bcLedger === null ? "Chargement…" : "Aucun résultat."; box.append(p); }

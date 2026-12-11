@@ -191,6 +191,23 @@ class Its {
     }
     return out;
   }
+  async interventions(){
+    if (this._inter && Date.now() - this._inter.at < 300000) return this._inter.list;
+    const y = new Date().getFullYear(), out = [];
+    for (const yy of [y, y - 1]) for (const r of (await this.json("_func/inter/task/liste.php?year=" + yy)).data || []) {
+      const ref = (txt(r[0]).match(/I-\d{4}-\d+/) || [])[0]; if (!ref) continue;
+      out.push({ ref, id: attrOf(r[r.length - 1], "btn_view_inter", "data") });
+    }
+    this._inter = { at: Date.now(), list: out };
+    return out;
+  }
+  // Rapport d'intervention : la fiche détail donne le lien signé _pdf/rapport_v2.php?doc_token=…
+  async interPdfUrl(id){
+    const html = await this.post("_func/inter/view/detail.php", [["id", id]]);
+    const m = /https?:\/\/[^"'\s<>]*_pdf\/rapport_v2\.php\?[^"'\s<>]*/.exec(html);
+    if (!m) throw new Error("rapport d'intervention introuvable dans la fiche ITS");
+    return decode(m[0]);
+  }
   async pdf(url){
     if (!url) throw new Error("lien PDF absent dans ITS");
     if (!this.logged) await this.login();
@@ -262,7 +279,26 @@ async function facturer(s, bc, devisRef, { verifier } = {}){
   return { ok: true, bc, deja, numero: fac.numero, date: fac.date, ht: fac.ht, tva: fac.tva, ttc: fac.ttc, objet: devis.objet, devisRef, facturePdf, devisPdf, etapes };
 }
 
+// Pièce à contrôler (aperçu) : facture F-…, devis D-… ou rapport d'intervention I-… (déduit du devis si besoin)
+async function piece(s, kind, { facture, devis, intervention } = {}){
+  let url = "", nom = "";
+  if (kind === "facture") {
+    const f = (await s.factures()).find(x => x.numero === facture); if (!f) throw new Error("facture " + facture + " introuvable dans ITS");
+    url = f.pdf; nom = f.numero;
+  } else if (kind === "devis") {
+    const d = (await s.devis()).find(x => x.ref === devis); if (!d) throw new Error("devis " + devis + " introuvable dans ITS");
+    url = d.pdf; nom = d.ref;
+  } else if (kind === "intervention") {
+    let ref = /^I-\d{4}-\d+$/.test(intervention || "") ? intervention : "";
+    if (!ref && devis) { const d = (await s.devis()).find(x => x.ref === devis); ref = d && (String(d.objet).match(/I-\d{4}-\d+/) || [])[0] || ""; }
+    if (!ref) throw new Error("aucune intervention (I-…) citée dans le devis " + (devis || ""));
+    const i = (await s.interventions()).find(x => x.ref === ref); if (!i || !i.id) throw new Error("intervention " + ref + " introuvable dans ITS");
+    url = await s.interPdfUrl(i.id); nom = ref;
+  } else throw Object.assign(new Error("pièce inconnue"), { status: 400 });
+  return { nom, base64: (await s.pdf(url)).toString("base64") };
+}
+
 const sessions = new Map();
 function session(email, mdp){ const k = email + "\n" + mdp; if (!sessions.has(k)) sessions.set(k, new Its(email, mdp)); return sessions.get(k); }
 
-module.exports = { Its, session, analyse, facturer, formFields, serializeArray, orderRows, recalc, param, tokenize, jqData };
+module.exports = { Its, session, analyse, facturer, piece, formFields, serializeArray, orderRows, recalc, param, tokenize, jqData };

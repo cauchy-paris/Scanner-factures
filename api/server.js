@@ -204,6 +204,7 @@ http.createServer(async (req, res) => {
       if (cfg.kind !== "its") return send(res, origin, 400, { error: "Configuration ITS absente : ouvrez Configuration dans l'appli." });
       const sess = its.session(cfg.email, cfg.password);
       if (url.pathname === "/its/analyse") return send(res, origin, 200, await its.analyse(sess));
+      if (url.pathname === "/its/piece") return send(res, origin, 200, await its.piece(sess, String(b.kind || ""), { facture: String(b.facture || ""), devis: String(b.devis || ""), intervention: String(b.intervention || "") }));
       if (url.pathname === "/its/facturer") return send(res, origin, 200, await its.facturer(sess, b.bc, b.devisRef, { verifier: !!b.verifier }));
       return send(res, origin, 404, { error: "Introuvable" });
     } catch (e) { console.error("its", e.message); return send(res, origin, e.status || 502, { error: e.message || "ITS injoignable." }); }
