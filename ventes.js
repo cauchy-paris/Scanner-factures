@@ -130,7 +130,7 @@ async function allowOutlook(){
   const verifier = randStr(48), state = randStr(16);
   const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
   sessionStorage.setItem("scanner.pkce", JSON.stringify({ verifier, state, silent: false }));
-  store.set("scanner.tab.v2", "ventes");
+  store.set("scanner.tab.v3", "ventes");
   const p = new URLSearchParams({ client_id: CLIENT_ID, response_type: "code", redirect_uri: REDIRECT_URI, response_mode: "query",
     scope: SCOPES + " Mail.Read", state, code_challenge: challenge, code_challenge_method: "S256" });
   if (auth.user && auth.user.mail) p.set("login_hint", auth.user.mail);

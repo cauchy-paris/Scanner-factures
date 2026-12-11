@@ -250,18 +250,24 @@ http.createServer(async (req, res) => {
   }
 
   // 3. type de lancement : traitement normal, ou import de toutes les e-factures Qonto
-  let mode = "", report = "", from = "", to = "";
+  let mode = "", report = "", from = "", to = "", toutGmail = "", toutQonto = false;
   try {
     let raw = ""; for await (const c of req) { raw += c; if (raw.length > 4000) break; }
     const b = raw ? (JSON.parse(raw) || {}) : {};
-    mode = String(b.mode || ""); report = String(b.report || "").replace(/[\r\n]+/g, " ").slice(0, 1500);
+    mode = String(b.mode || ""); toutGmail = String(b.gmail || ""); toutQonto = !!b.qonto; report = String(b.report || "").replace(/[\r\n]+/g, " ").slice(0, 1500);
     // période choisie dans l'appli (AAAA-MM-JJ, bornes incluses)
     const day = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : "";
     from = day(b.from); to = day(b.to); if (from && to && from > to) [from, to] = [to, from];
   } catch (e) { mode = ""; }
   const frd = s => s.split("-").reverse().join("/");
   const per = from && to ? (from === to ? "du " + frd(from) : "du " + frd(from) + " au " + frd(to)) : "";
-  const text = (mode === "mailimap"
+  const text = (mode === "tout"
+    ? "Lancement manuel « Tout traiter » depuis l'appli Scanner de factures" + (per ? " (période choisie par Farid : " + per + ")" : "") + ". "
+      + (toutGmail === "imap" ? "L'appli vient de déposer dans « À traiter » les pièces jointes des mails Gmail non traités de la période (noms commençant par « Gmail - », §1 bis) et a posé le libellé « Facture traitée » : traite-les comme des factures reçues par Gmail (source « Gmail »), sans passer par le connecteur Gmail. "
+        : toutGmail === "connecteur" ? "Balayer la boîte Gmail (§1, mails reçus " + (per || "ces 30 derniers jours") + ", sans les mails déjà marqués « Facture traitée »). " : "")
+      + (toutQonto ? "L'appli a aussi rangé les e-factures fournisseurs Qonto de la période dans Fournisseurs/<NOM>/<AAAA> (§2 bis, anti-doublon) : mets le lien « justificatif » des lignes d'après _Automatisation/efactures_classees.json. " : "")
+      + "Puis le traitement habituel de « À traiter »."
+    : mode === "mailimap"
     ? "Lancement manuel depuis l'appli Scanner de factures : Traitement mail (import Gmail par l'appli). L'appli vient de déposer dans « À traiter » les pièces jointes des mails non traités " + (per ? "reçus " + per + " (période choisie par Farid)" : "des 30 derniers jours") + " (noms commençant par « Gmail - », §1 bis de la procédure) et a posé le libellé « Facture traitée » sur ces mails : traite-les comme des factures reçues par Gmail (source « Gmail »), sans passer par le connecteur Gmail. Puis le traitement habituel."
     : mode === "mail"
     ? "Lancement manuel depuis l'appli Scanner de factures : Traitement mail. Balayer tout de suite la boîte Gmail (§1 de la procédure, recherche " + (per ? "limitée aux mails reçus " + per + " (période choisie par Farid ; requête Gmail after:/before:)" : "élargie aux 30 derniers jours") + ", toujours sans les mails déjà marqués « Facture traitée »), puis traiter chaque facture trouvée (renommage, rangement, tableau, rapprochement Qonto) et poser le libellé « Facture traitée »."

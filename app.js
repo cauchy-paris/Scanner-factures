@@ -134,14 +134,19 @@ function errText(e){
 }
 
 /* ---------- Onglets : Photos et fichiers (par défaut), Factures Qonto, OneDrive, Gmail ---------- */
+// 4 onglets par sujet (À faire, Achats, Ventes, Banque) ; Achats garde ses vues Photos / OneDrive / Gmail / E-factures Qonto
+const TAB_GROUP = { afaire: "afaire", photos: "achats", onedrive: "achats", gmail: "achats", qonto: "achats", ventes: "ventes", banque: "banque" };
 function setTab(t, save){
-  t = ["qonto", "onedrive", "gmail", "ventes"].includes(t) ? t : "photos";
-  document.body.dataset.tab = t;
-  for (const b of document.querySelectorAll("#tabs [role=tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === t));
-  if (save) store.set("scanner.tab.v2", t);
+  t = TAB_GROUP[t] ? t : "afaire";
+  const g = TAB_GROUP[t];
+  document.body.dataset.tab = t; document.body.dataset.group = g;
+  for (const b of document.querySelectorAll("#tabs [role=tab]")) b.setAttribute("aria-selected", String(b.dataset.group === g));
+  for (const b of document.querySelectorAll("#subtabs [role=tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === t));
+  if (g === "achats") { const a = $("tabAchats"); if (a) a.dataset.tab = t; }
+  if (save) store.set("scanner.tab.v3", t);
 }
-for (const b of document.querySelectorAll("#tabs [role=tab]")) b.onclick = () => { setTab(b.dataset.tab, true); window.scrollTo(0, 0); };
-setTab(store.get("scanner.tab.v2", "photos"));
+for (const b of document.querySelectorAll("#tabs [role=tab], #subtabs [role=tab]")) b.onclick = () => { setTab(b.dataset.tab, true); window.scrollTo(0, 0); };
+setTab(store.get("scanner.tab.v3", "afaire"));
 
 /* ---------- Démarrage ---------- */
 async function boot(){
@@ -1064,7 +1069,7 @@ function motifLine(text){ const d = document.createElement("div"); d.className =
 function chip(text, cls, title){ const s = document.createElement("span"); s.className = "pill " + (cls || ""); s.textContent = text; if (title) s.title = title; return s; }
 function renderTracking(){
   const box = $("track"); if (!box) return;
-  for (const id of ["track", "odBox", "mailBox", "ventesBox"]) if ($(id)) $(id).hidden = !auth.signedIn;
+  for (const id of ["track", "odBox", "mailBox", "ventesBox", "afaireBox", "banqueBox"]) if ($(id)) $(id).hidden = !auth.signedIn;
   $("trackRefresh").disabled = $("mailRefresh").disabled = trackState.loading;
   const info = trackState.loading ? "Mise à jour…" : trackState.err ? trackState.err
     : trackState.at ? "Mis à jour à " + new Date(trackState.at).toLocaleTimeString("fr-FR", {hour: "2-digit", minute: "2-digit"}) : "";

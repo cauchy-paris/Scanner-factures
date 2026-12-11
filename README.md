@@ -59,6 +59,13 @@ Points d'entrée (jeton Microsoft d'un compte autorisé, comme les autres) :
 - `GET /chorus/statut?numero=F-2026-NNN` : factures déjà déposées sous ce numéro.
 - `POST /chorus/deposer` : `{ numeroFacture, dateFacture, montantHT, montantTVA, montantTTC, numeroBC, objet, facture:{nom,base64}, bc:{nom,base64}, verifier }`. Refuse sans BC, si HT + TVA ≠ TTC, ou si le numéro est déjà sur Chorus. `verifier: true` contrôle tout sans rien envoyer. Cadre A6_ETAT_ACOMPTE_VALIDE_FOURNISSEUR, TVA sur les encaissements, destinataire 21750001600019, marché 20242024T12085.
 
+## Organisation de l'appli (4 onglets)
+
+- **À faire** : boutons photo et import, « Tout traiter » (période + sources : OneDrive, Gmail, e-factures Qonto, BC ; un seul lancement du traitement, mode `tout` du relais) et « En attente de vous » (BC à facturer, dépôts et certificats Chorus, virements, factures à vérifier, fichiers dans « À traiter »).
+- **Achats** : vues Photos et fichiers, OneDrive, Mails Gmail, E-factures Qonto (boutons et suivis d'origine inchangés).
+- **Ventes** : bons de commande → facture ITS → Chorus.
+- **Banque** : virements fournisseurs à valider sur Qonto.
+
 ## Ventes : bons de commande → facture ITS → Chorus (onglet Ventes)
 
 - **Détection** : à l'ouverture (au plus toutes les 2 h) et par « Chercher les nouveaux BC ». Le relais lit Gmail en lecture seule (`POST /gmail/bc`, mails de Lydia Sentier, « BC SIGNES… », pièces 450…) ; l'appli lit Outlook si « Autoriser la lecture d'Outlook » a été accepté (droit `Mail.Read`, jeton à part : le jeton principal ne change pas). Chaque PDF est lu (pdf.js) : seuls les bons de commande sont gardés (n° 450…, montants, devis D-AAAA-NNN), copiés dans `_Automatisation/Bons de commande/BC <n°>.pdf`.
