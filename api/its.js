@@ -61,7 +61,7 @@ function serializeArray(fields){
   }
   return out.map(([k, v]) => [k, String(v).replace(/\r?\n/g, "\r\n")]);
 }
-const enc = s => encodeURIComponent(s).replace(/%20/g, "+");
+const enc = s => encodeURIComponent(s);   // comme jQuery 3 (espaces en %20)
 const param = pairs => pairs.map(([k, v]) => enc(k) + "=" + enc(v)).join("&");
 function setField(pairs, name, value){ let done = false; for (const p of pairs) if (p[0] === name) { p[1] = String(value); done = true; } if (!done) pairs.push([name, String(value)]); return pairs; }
 // jQuery .data() : data-xxx → clé (tirets en camelCase), valeurs converties comme jQuery
