@@ -14,6 +14,7 @@ const QONTO_SECRET_KEY = process.env.QONTO_SECRET_KEY || "";
 const QONTO_API = "https://thirdparty.qonto.com/v2";
 const imap = require("./imap.js");
 const chorus = require("./chorus.js");
+const its = require("./its.js");
 const crypto = require("crypto");
 
 /* ---------- Gmail par mot de passe d'application ----------
@@ -186,6 +187,26 @@ http.createServer(async (req, res) => {
       if (req.method === "POST" && url.pathname === "/chorus/deposer") return send(res, origin, 200, await chorus.deposer(await readJson(req, 25 * 1024 * 1024)));
       return send(res, origin, 404, { error: "Introuvable" });
     } catch (e) { console.error("chorus", e.message, e.detail ? JSON.stringify(e.detail).slice(0, 2000) : ""); return send(res, origin, e.status || 502, { error: e.message || "Chorus Pro injoignable.", detail: e.detail }); }
+  }
+  /* ---------- ITS par le relais (sans navigateur) : identifiant ITS chiffré comme Gmail ---------- */
+  if (req.method === "POST" && url.pathname.startsWith("/its/")) {
+    if (!ALLOWED_EMAILS.length) return send(res, origin, 500, { error: "Service non configuré (ALLOWED_EMAILS)." });
+    const bad = await checkUser(req); if (bad) return send(res, origin, bad[0], { error: bad[1] });
+    try {
+      const b = await readJson(req, 20000);
+      if (url.pathname === "/its/config") {
+        const email = String(b.email || "").trim(), mdp = String(b.password || "");
+        if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email) || !mdp) return send(res, origin, 400, { error: "Identifiant ITS (e-mail) et mot de passe requis." });
+        const s2 = new its.Its(email, mdp); await s2.login(); const a = await its.analyse(s2);
+        return send(res, origin, 200, { ok: true, email, blob: seal({ kind: "its", email, password: mdp }), nbFactures: a.nbFactures, nbDevis: a.nbDevis });
+      }
+      const cfg = unseal(b.blob);
+      if (cfg.kind !== "its") return send(res, origin, 400, { error: "Configuration ITS absente : ouvrez Configuration dans l'appli." });
+      const sess = its.session(cfg.email, cfg.password);
+      if (url.pathname === "/its/analyse") return send(res, origin, 200, await its.analyse(sess));
+      if (url.pathname === "/its/facturer") return send(res, origin, 200, await its.facturer(sess, b.bc, b.devisRef, { verifier: !!b.verifier }));
+      return send(res, origin, 404, { error: "Introuvable" });
+    } catch (e) { console.error("its", e.message); return send(res, origin, e.status || 502, { error: e.message || "ITS injoignable." }); }
   }
   if (req.method === "POST" && url.pathname.startsWith("/gmail/")) {
     if (!ALLOWED_EMAILS.length) return send(res, origin, 500, { error: "Service non configuré (ALLOWED_EMAILS)." });

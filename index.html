@@ -327,11 +327,15 @@ body:not([data-tab="onedrive"]) .tab-onedrive,body:not([data-tab="gmail"]) .tab-
       <div class="hint" id="bcMsg">Les BC reçus par mail (Gmail, et Outlook si autorisé) sont cherchés à l'ouverture de l'appli et avec ce bouton.</div>
       <button class="btn small" id="bcOutlook" type="button" hidden>Autoriser la lecture d'Outlook</button>
       <div class="row" style="align-items:center;flex-wrap:wrap;gap:8px">
-        <span class="pill" id="itsState">ITS non connecté</span>
-        <button class="btn small" id="itsOpen" type="button">Ouvrir ITS</button>
-        <a class="btn small bmk" id="itsBookmark" href="#" title="À glisser dans la barre des favoris">Assistant ITS</a>
+        <span class="pill" id="itsState">ITS…</span>
       </div>
-      <div class="hint">ITS se pilote dans votre navigateur : « Ouvrir ITS », puis dans l'onglet ITS cliquez sur le favori « Assistant ITS » (à glisser une fois dans la barre des favoris de Chrome). Les montants de chaque BC sont alors comparés au devis.</div>
+      <div id="itsBackup">
+        <div class="hint">Le plus simple : enregistrez votre identifiant ITS dans « ⚙ Configuration ». Le serveur lit alors ITS et crée les factures lui-même, sans onglet ouvert ni PC allumé. En secours, ITS peut se piloter dans le navigateur : « Ouvrir ITS », puis dans l'onglet ITS cliquez sur le favori « Assistant ITS » (à glisser une fois dans la barre des favoris de Chrome).</div>
+        <div class="row" style="align-items:center;flex-wrap:wrap;gap:8px">
+          <button class="btn small" id="itsOpen" type="button">Ouvrir ITS</button>
+          <a class="btn small bmk" id="itsBookmark" href="#" title="À glisser dans la barre des favoris">Assistant ITS</a>
+        </div>
+      </div>
       <div class="tlist" id="bcList"></div>
       <button class="btn primary bigrun" id="bcGo" type="button" disabled>Facturer et déposer sur Chorus</button>
       <div class="hint">En cliquant, vous validez les montants cochés. Pour chaque BC : facture créée dans ITS, dossier « F-AAAA-NNN - objet » dans Facture/A envoyer (facture, devis, BC), dépôt sur Chorus Pro (contrôle anti-doublon), puis dossier rangé dans « En attente de paiement ». Rien ne part sur Chorus sans ce clic.</div>
@@ -479,6 +483,17 @@ body:not([data-tab="onedrive"]) .tab-onedrive,body:not([data-tab="gmail"]) .tab-
         <button class="btn ghost small" id="cfgDel" type="button">Supprimer</button>
       </div>
       <div class="hint" id="cfgMsg" aria-live="polite"></div>
+      <div class="label" style="margin-top:22px">ITS (factures de vente)</div>
+      <div class="ibcount" id="itsCfgState">…</div>
+      <p class="hint">Avec votre identifiant ITS, le service de l'appli lit les devis et crée les factures des bons de commande lui-même, sans onglet ITS ouvert ni PC allumé. Le mot de passe est chiffré par le service et n'est jamais enregistré en clair. Rien n'est créé ni déposé sans votre clic dans l'onglet Ventes.</p>
+      <label class="fld"><span>Identifiant ITS (e-mail)</span><input id="itsCfgEmail" type="email" inputmode="email" autocomplete="off" spellcheck="false"></label>
+      <label class="fld"><span>Mot de passe ITS</span><input id="itsCfgPass" type="password" autocomplete="new-password" spellcheck="false"></label>
+      <div class="row cfgbtns">
+        <button class="btn primary" id="itsCfgSave" type="button">Tester et enregistrer</button>
+        <button class="btn ghost small" id="itsCfgTest" type="button">Tester la lecture</button>
+        <button class="btn ghost small" id="itsCfgDel" type="button">Supprimer</button>
+      </div>
+      <div class="hint" id="itsCfgMsg" aria-live="polite"></div>
     </div>
   </div>
 </div>
