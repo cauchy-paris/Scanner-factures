@@ -66,7 +66,8 @@ function todoItems(){
   if (L) {
     const bc = L.filter(e => ["nouveau", "erreur", "en_cours"].includes(e.statut || "nouveau"));
     const ttc = bc.reduce((s, e) => s + (e.ttc || 0), 0);
-    items.push({ n: bc.length, t: "BC à facturer", d: bc.length ? eur(ttc) + " TTC · facture ITS puis dépôt Chorus" : "Aucun bon de commande en attente", tab: "ventes", go: "Ventes" });
+    const lu = typeof its !== "undefined" && its.lu;
+    items.push({ n: bc.length, t: lu || !bc.length ? "BC à facturer" : "BC reçus à comparer à ITS", d: !bc.length ? "Aucun bon de commande en attente" : lu ? eur(ttc) + " TTC · facture ITS puis dépôt Chorus" : "Peut-être déjà facturés : reliez ITS dans ⚙ Configuration pour vérifier", tab: "ventes", go: "Ventes", info: !lu });
     const dep = L.filter(e => e.statut === "facture_its");
     if (dep.length) items.push({ n: dep.length, t: "Factures ITS à déposer sur Chorus", d: dep.map(e => e.facture && e.facture.numero).filter(Boolean).slice(0, 4).join(", "), tab: "ventes", go: "Ventes" });
     const cert = L.filter(e => ["depose", "range"].includes(e.statut) && e.certificat === false);
@@ -103,7 +104,7 @@ function renderTodo(){
     const go = document.createElement("span"); go.className = "go"; go.textContent = it.go + " ›";
     a.append(n, t, go); box.append(a);
   }
-  const total = items.filter(i => i.tab !== "onedrive").reduce((s, i) => s + i.n, 0);
+  const total = items.filter(i => i.tab !== "onedrive" && !i.info).reduce((s, i) => s + i.n, 0);
   const badge = $("tabAfaireBadge"); if (badge) { badge.textContent = total || ""; badge.hidden = !total; }
   const c = $("srcOdCount"); if (c) { const m = /^(\d+) fichier/.exec(($("inboxCount") || {}).textContent || ""); c.textContent = m ? "(" + m[1] + ")" : ""; }
 }
