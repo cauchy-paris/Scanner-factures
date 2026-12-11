@@ -21,7 +21,7 @@ img{max-width:100%}
 :root{
   --bg:#eef1f5; --surface:#ffffff; --sunken:#e3e8ef; --fg:#14202e; --muted:#5b6878; --line:#cfd7e2;
   --accent:#1d4ed8; --accent-fg:#ffffff; --accent-soft:#dbe5fb;
-  --c-photos:#1d4ed8; --c-photos-soft:#dbe5fb; --c-qonto:#6d28d9; --c-qonto-soft:#ebe3fd; --c-onedrive:#0f766e; --c-onedrive-soft:#d5f0ec; --c-gmail:#c2410c; --c-gmail-soft:#fde4d6; --tab-fg:#ffffff;
+  --c-photos:#1d4ed8; --c-photos-soft:#dbe5fb; --c-qonto:#6d28d9; --c-qonto-soft:#ebe3fd; --c-onedrive:#0f766e; --c-onedrive-soft:#d5f0ec; --c-gmail:#c2410c; --c-gmail-soft:#fde4d6; --c-ventes:#0e7490; --c-ventes-soft:#d3eef4; --tab-fg:#ffffff;
   --ok:#137a43; --ok-soft:#d7f0e1; --warn:#9a5b00; --warn-soft:#fcecd0; --err:#b42318; --err-soft:#fbe0dd;
   --shade:rgba(10,18,30,.72);
   --f-ui:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
@@ -30,13 +30,13 @@ img{max-width:100%}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
   --bg:#0f151d; --surface:#18212c; --sunken:#111821; --fg:#e6ebf2; --muted:#93a0b2; --line:#2b3744;
   --accent:#6e9bff; --accent-fg:#0b1220; --accent-soft:#1d2c4a;
-  --c-photos:#6e9bff; --c-photos-soft:#1d2c4a; --c-qonto:#b69cff; --c-qonto-soft:#2c2347; --c-onedrive:#3fc1b0; --c-onedrive-soft:#123631; --c-gmail:#ff9a6b; --c-gmail-soft:#42261a; --tab-fg:#0b1220;
+  --c-photos:#6e9bff; --c-photos-soft:#1d2c4a; --c-qonto:#b69cff; --c-qonto-soft:#2c2347; --c-onedrive:#3fc1b0; --c-onedrive-soft:#123631; --c-gmail:#ff9a6b; --c-gmail-soft:#42261a; --c-ventes:#4cc3d9; --c-ventes-soft:#123640; --tab-fg:#0b1220;
   --ok:#52c98a; --ok-soft:#163626; --warn:#e7a948; --warn-soft:#3a2a10; --err:#ff8a7d; --err-soft:#3d1a17;
   --shade:rgba(0,0,0,.8); color-scheme:dark}}
 :root[data-theme="dark"]{
   --bg:#0f151d; --surface:#18212c; --sunken:#111821; --fg:#e6ebf2; --muted:#93a0b2; --line:#2b3744;
   --accent:#6e9bff; --accent-fg:#0b1220; --accent-soft:#1d2c4a;
-  --c-photos:#6e9bff; --c-photos-soft:#1d2c4a; --c-qonto:#b69cff; --c-qonto-soft:#2c2347; --c-onedrive:#3fc1b0; --c-onedrive-soft:#123631; --c-gmail:#ff9a6b; --c-gmail-soft:#42261a; --tab-fg:#0b1220;
+  --c-photos:#6e9bff; --c-photos-soft:#1d2c4a; --c-qonto:#b69cff; --c-qonto-soft:#2c2347; --c-onedrive:#3fc1b0; --c-onedrive-soft:#123631; --c-gmail:#ff9a6b; --c-gmail-soft:#42261a; --c-ventes:#4cc3d9; --c-ventes-soft:#123640; --tab-fg:#0b1220;
   --ok:#52c98a; --ok-soft:#163626; --warn:#e7a948; --warn-soft:#3a2a10; --err:#ff8a7d; --err-soft:#3d1a17;
   --shade:rgba(0,0,0,.8); color-scheme:dark}
 [hidden]{display:none!important}
@@ -182,13 +182,14 @@ a.btn{text-decoration:none}
 a.tname{color:var(--accent)}
 .wrap>.queue{order:5}
 #qontoBox,#runBoxPhotos{order:0}
-.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:4px;background:var(--sunken);border-radius:12px}
+.tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;padding:4px;background:var(--sunken);border-radius:12px}
 .tabs button{flex:1;border:0;background:transparent;color:var(--muted);font:inherit;font-weight:600;padding:10px 8px;border-radius:9px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px}
 .tabs button svg{width:18px;height:18px;flex:none}
 .tabs button[data-tab]{--tc:var(--c-photos);--ts:var(--c-photos-soft);color:var(--tc)}
 .tabs button[data-tab="qonto"]{--tc:var(--c-qonto);--ts:var(--c-qonto-soft)}
 .tabs button[data-tab="onedrive"]{--tc:var(--c-onedrive);--ts:var(--c-onedrive-soft)}
 .tabs button[data-tab="gmail"]{--tc:var(--c-gmail);--ts:var(--c-gmail-soft)}
+.tabs button[data-tab="ventes"]{--tc:var(--c-ventes);--ts:var(--c-ventes-soft)}
 .tabs button[data-tab]:hover{background:var(--ts)}
 .tabs button[aria-selected="true"]{background:var(--tc);color:var(--tab-fg);box-shadow:0 1px 3px rgba(0,0,0,.18)}
 .tabs button[aria-selected="true"]:hover{background:var(--tc)}
@@ -196,13 +197,18 @@ body[data-tab="photos"]{--accent:var(--c-photos);--accent-soft:var(--c-photos-so
 body[data-tab="qonto"]{--accent:var(--c-qonto);--accent-soft:var(--c-qonto-soft)}
 body[data-tab="onedrive"]{--accent:var(--c-onedrive);--accent-soft:var(--c-onedrive-soft)}
 body[data-tab="gmail"]{--accent:var(--c-gmail);--accent-soft:var(--c-gmail-soft)}
+body[data-tab="ventes"]{--accent:var(--c-ventes);--accent-soft:var(--c-ventes-soft)}
 body[data-tab] .btn.primary{color:var(--tab-fg)}
 body[data-tab] .inbox,body[data-tab] .dest{border-top:4px solid var(--accent)}
 body[data-tab] .tabs{box-shadow:inset 0 -3px 0 var(--accent)}
 .tabs button{min-width:0}
-@media (max-width:600px){.tabs{grid-template-columns:repeat(2,1fr)}.tabs button{padding:9px 6px}}
+@media (max-width:600px){.tabs{grid-template-columns:repeat(3,1fr)}.tabs button{padding:9px 6px}}
 body:not([data-tab="photos"]) .tab-photos,body:not([data-tab="qonto"]) .tab-qonto,
-body:not([data-tab="onedrive"]) .tab-onedrive,body:not([data-tab="gmail"]) .tab-gmail{display:none!important}
+body:not([data-tab="onedrive"]) .tab-onedrive,body:not([data-tab="gmail"]) .tab-gmail,body:not([data-tab="ventes"]) .tab-ventes{display:none!important}
+.tbadge{background:var(--err);color:#fff;border-radius:999px;font-size:11px;padding:1px 7px;margin-left:2px}
+.bcsel{display:flex;gap:10px;align-items:flex-start;min-width:0;flex:1}.bcsel input{width:20px;height:20px;flex:none;margin-top:1px}
+.bclog{white-space:pre-line;font-size:12px;color:var(--muted);background:var(--sunken);border-radius:10px;padding:8px 10px;max-height:180px;overflow:auto}
+.bmk{border-style:dashed;cursor:grab}
 .motif{font-size:12.5px;color:var(--fg);background:var(--sunken);border-left:3px solid #d97706;border-radius:6px;padding:6px 8px;overflow-wrap:anywhere}
 .errbox{display:flex;flex-direction:column;gap:6px}
 .bulk{gap:6px;flex-wrap:wrap}
@@ -249,6 +255,10 @@ body:not([data-tab="onedrive"]) .tab-onedrive,body:not([data-tab="gmail"]) .tab-
     <button type="button" role="tab" id="tabGmail" data-tab="gmail" aria-controls="mailBox" aria-selected="false">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5L12 13l8.5-6.5"/></svg>
       Gmail
+    </button>
+    <button type="button" role="tab" id="tabVentes" data-tab="ventes" aria-controls="ventesBox" aria-selected="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></svg>
+      Ventes <span class="tbadge" id="tabVentesBadge" hidden></span>
     </button>
   </nav>
 
@@ -305,6 +315,33 @@ body:not([data-tab="onedrive"]) .tab-onedrive,body:not([data-tab="gmail"]) .tab-
     <div class="tlist" id="mailList"></div>
   </section>
 
+  <section class="track tab-ventes" id="ventesBox" hidden aria-labelledby="bcTitle">
+    <div class="inbox">
+      <div class="ibtop">
+        <div class="info">
+          <div class="label" id="bcTitle">Bons de commande à facturer</div>
+          <div class="ibcount" id="bcCount">…</div>
+        </div>
+        <button class="btn ghost small" id="bcScan" type="button">Chercher les nouveaux BC</button>
+      </div>
+      <div class="hint" id="bcMsg">Les BC reçus par mail (Gmail, et Outlook si autorisé) sont cherchés à l'ouverture de l'appli et avec ce bouton.</div>
+      <button class="btn small" id="bcOutlook" type="button" hidden>Autoriser la lecture d'Outlook</button>
+      <div class="row" style="align-items:center;flex-wrap:wrap;gap:8px">
+        <span class="pill" id="itsState">ITS non connecté</span>
+        <button class="btn small" id="itsOpen" type="button">Ouvrir ITS</button>
+        <a class="btn small bmk" id="itsBookmark" href="#" title="À glisser dans la barre des favoris">Assistant ITS</a>
+      </div>
+      <div class="hint">ITS se pilote dans votre navigateur : « Ouvrir ITS », puis dans l'onglet ITS cliquez sur le favori « Assistant ITS » (à glisser une fois dans la barre des favoris de Chrome). Les montants de chaque BC sont alors comparés au devis.</div>
+      <div class="tlist" id="bcList"></div>
+      <button class="btn primary bigrun" id="bcGo" type="button" disabled>Facturer et déposer sur Chorus</button>
+      <div class="hint">En cliquant, vous validez les montants cochés. Pour chaque BC : facture créée dans ITS, dossier « F-AAAA-NNN - objet » dans Facture/A envoyer (facture, devis, BC), dépôt sur Chorus Pro (contrôle anti-doublon), puis dossier rangé dans « En attente de paiement ». Rien ne part sur Chorus sans ce clic.</div>
+      <div class="bclog" id="bcLog" hidden></div>
+    </div>
+    <div class="qhead"><div class="label">Factures déposées depuis l'appli</div><a class="btn ghost small" id="bcChorus" href="#" target="_blank" rel="noopener">Chorus Pro</a></div>
+    <div class="hint">Le certificat de dépôt ne s'obtient que sur le site Chorus Pro.</div>
+    <div class="tlist" id="bcDone"></div>
+    <button class="btn ghost small" id="bcShowIgnored" type="button" hidden>Réafficher les BC ignorés</button>
+  </section>
 
   <div class="actions tab-photos">
     <label class="btn primary big" for="camInput">
@@ -488,6 +525,7 @@ body:not([data-tab="onedrive"]) .tab-onedrive,body:not([data-tab="gmail"]) .tab-
 
 <script src="config.js"></script>
 <script src="app.js"></script>
+<script src="ventes.js"></script>
 <script>
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>
