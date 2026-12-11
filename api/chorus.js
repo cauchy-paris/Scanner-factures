@@ -77,11 +77,33 @@ async function context(){
   return ctx;
 }
 
-// Recherche des factures déjà déposées sous ce numéro (anti-doublon)
+// Recherche des factures déjà déposées sous ce numéro (anti-doublon).
+// Les factures de travaux (cadre A6) sont des « demandes de paiement » : on interroge les deux recherches.
+const AUCUN = /GDP_MSG_11\.046|aucun r[ée]sultat/i;
+async function search(path, body){
+  try { return await call(path, body); }
+  catch (e) { if (AUCUN.test(e.message)) return {}; throw e; }
+}
 async function dejaDeposee(numero){
-  const j = await call("cpro/factures/v1/rechercher/fournisseur", { numeroFacture: numero });
-  return (j.listeFactures || []).filter(f => String(f.numeroFacture || "").trim().toUpperCase() === numero.toUpperCase())
-    .map(f => ({ id: f.idFacture, numero: f.numeroFacture, statut: f.statut || f.statutFacture || "", dateDepot: f.dateDepot || "" }));
+  const N = numero.toUpperCase(), out = [];
+  const dp = await search("cpro/factures/v1/rechercher/demandePaiement", { numeroFacture: numero, roleUtilisateur: "FOURNISSEUR" });
+  for (const f of dp.listeDemandePaiement || []) if (String(f.numeroDemandePaiement || f.numeroFacture || "").trim().toUpperCase() === N)
+    out.push({ id: f.idDemandePaiement, numero: f.numeroDemandePaiement, statut: f.etatCourant || "", dateDepot: f.dateDepot || "", type: f.typeDemandePaiement || "" });
+  const fo = await search("cpro/factures/v1/rechercher/fournisseur", { numeroFacture: numero });
+  for (const f of fo.listeFactures || []) if (String(f.numeroFacture || "").trim().toUpperCase() === N)
+    out.push({ id: f.idFacture, numero: f.numeroFacture, statut: f.statut || f.statutFacture || "", dateDepot: f.dateDepot || "" });
+  return out;
+}
+
+// Garde-fou : la recherche anti-doublon doit retrouver une facture que l'on sait déposée (F-2026-252, déposée à la main le 11/12/2026),
+// sinon on ne dépose rien (une recherche muette laisserait passer des doublons).
+const TEMOIN = process.env.CHORUS_FACTURE_TEMOIN || "F-2026-252";
+let rechercheFiable = false;
+async function verifierRecherche(){
+  if (rechercheFiable) return;
+  const r = await dejaDeposee(TEMOIN);
+  if (!r.length) throw fail("Contrôle anti-doublon non fiable : la recherche Chorus ne retrouve pas " + TEMOIN + " (déjà déposée). Dépôt bloqué par sécurité.", 503);
+  rechercheFiable = true;
 }
 
 // Test sans effet : jeton, structure, coordonnées bancaires, destinataire Ville de Paris
@@ -138,6 +160,7 @@ async function deposer(b){
   if (!c.coord && c.coordonnees.length > 1) throw fail("Plusieurs coordonnées bancaires dans Chorus Pro : définir CHORUS_COORD_BANC_ID dans Render.", 409);
   if (!c.typeBC) throw fail("Type de pièce jointe « Bon de commande » introuvable dans Chorus Pro.", 502);
 
+  await verifierRecherche();
   const deja = await dejaDeposee(numero);
   if (deja.length && !b.force) return { ok: false, deja: true, numeroFacture: numero, factures: deja, message: "Facture " + numero + " déjà déposée sur Chorus Pro : rien n'a été envoyé." };
 
