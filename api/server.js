@@ -13,6 +13,7 @@ const QONTO_LOGIN = process.env.QONTO_LOGIN || "";
 const QONTO_SECRET_KEY = process.env.QONTO_SECRET_KEY || "";
 const QONTO_API = "https://thirdparty.qonto.com/v2";
 const imap = require("./imap.js");
+const chorus = require("./chorus.js");
 const crypto = require("crypto");
 
 /* ---------- Gmail par mot de passe d'application ----------
@@ -174,6 +175,17 @@ http.createServer(async (req, res) => {
     if (!size) return send(res, origin, 400, { error: "Fichier vide." });
     try { return send(res, origin, 200, await attachToTransaction(id, Buffer.concat(chunks), type, name, url.searchParams.get("force") === "1")); }
     catch (e) { return send(res, origin, e.status === 404 ? 404 : 502, { error: e.status === 401 ? "Clé API Qonto refusée : vérifiez QONTO_LOGIN et QONTO_SECRET_KEY." : e.status === 404 ? "Opération introuvable dans Qonto." : (e.message || "Qonto injoignable.") }); }
+  }
+  if (url.pathname.startsWith("/chorus/")) {
+    if (!ALLOWED_EMAILS.length) return send(res, origin, 500, { error: "Service non configuré (ALLOWED_EMAILS)." });
+    if (!chorus.configured()) return send(res, origin, 501, { error: "Accès Chorus Pro absent : ajoutez CHORUS_CLIENT_ID, CHORUS_CLIENT_SECRET, CHORUS_TECH_LOGIN et CHORUS_TECH_PASSWORD dans Render." });
+    const bad = await checkUser(req); if (bad) return send(res, origin, bad[0], { error: bad[1] });
+    try {
+      if (req.method === "GET" && url.pathname === "/chorus/test") return send(res, origin, 200, await chorus.test());
+      if (req.method === "GET" && url.pathname === "/chorus/statut") return send(res, origin, 200, await chorus.statut(String(url.searchParams.get("numero") || "").trim()));
+      if (req.method === "POST" && url.pathname === "/chorus/deposer") return send(res, origin, 200, await chorus.deposer(await readJson(req, 25 * 1024 * 1024)));
+      return send(res, origin, 404, { error: "Introuvable" });
+    } catch (e) { console.error("chorus", e.message, e.detail ? JSON.stringify(e.detail).slice(0, 2000) : ""); return send(res, origin, e.status || 502, { error: e.message || "Chorus Pro injoignable.", detail: e.detail }); }
   }
   if (req.method === "POST" && url.pathname.startsWith("/gmail/")) {
     if (!ALLOWED_EMAILS.length) return send(res, origin, 500, { error: "Service non configuré (ALLOWED_EMAILS)." });
