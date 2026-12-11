@@ -79,7 +79,7 @@ async function context(){
 
 // Recherche des factures déjà déposées sous ce numéro (anti-doublon).
 // Les factures de travaux (cadre A6) sont des « demandes de paiement » : on interroge les deux recherches.
-const AUCUN = /GDP_MSG_11\.046|aucun r[ée]sultat/i;
+const AUCUN = /GDP_MSG_11\.0(46|61)|aucun r[ée]sultat|aucune demande de paiement/i;
 async function search(path, body){
   try { return await call(path, body); }
   catch (e) { if (AUCUN.test(e.message)) return {}; throw e; }
