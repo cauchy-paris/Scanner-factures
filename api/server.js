@@ -205,6 +205,10 @@ http.createServer(async (req, res) => {
         const skip = Array.isArray(b.skip) ? b.skip.map(String).slice(-2000) : [];
         return send(res, origin, 200, { email: cfg.email, ...(await imap.fetchInvoices(cfg.email, cfg.password, { days: +b.days || 30, after: +b.after || 0, before: +b.before || 0, skip, max: Math.min(10, +b.max || 6) })) });
       }
+      if (url.pathname === "/gmail/bc") {   // bons de commande (onglet Ventes) : lecture seule
+        const skip = Array.isArray(b.skip) ? b.skip.map(String).slice(-2000) : [];
+        return send(res, origin, 200, { email: cfg.email, ...(await imap.fetchBC(cfg.email, cfg.password, { days: +b.days || 30, skip, max: Math.min(15, +b.max || 10) })) });
+      }
       if (url.pathname === "/gmail/label") return send(res, origin, 200, await imap.labelDone(cfg.email, cfg.password, Array.isArray(b.uids) ? b.uids : []));
       return send(res, origin, 404, { error: "Introuvable" });
     } catch (e) { return send(res, origin, e.status || 502, { error: e.message || "Gmail injoignable." }); }
