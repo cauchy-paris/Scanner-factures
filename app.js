@@ -135,7 +135,7 @@ function errText(e){
 
 /* ---------- Onglets : Photos et fichiers (par défaut), Factures Qonto, OneDrive, Gmail ---------- */
 // 4 onglets par sujet (À faire, Achats, Ventes, Banque) ; Achats garde ses vues Photos / OneDrive / Gmail / E-factures Qonto
-const TAB_GROUP = { afaire: "afaire", photos: "achats", onedrive: "achats", gmail: "achats", qonto: "achats", ventes: "ventes", banque: "banque" };
+const TAB_GROUP = { afaire: "afaire", photos: "achats", onedrive: "achats", gmail: "achats", qonto: "achats", registre: "achats", ventes: "ventes", banque: "banque" };
 function setTab(t, save){
   t = TAB_GROUP[t] ? t : "afaire";
   const g = TAB_GROUP[t];
@@ -1069,7 +1069,7 @@ function motifLine(text){ const d = document.createElement("div"); d.className =
 function chip(text, cls, title){ const s = document.createElement("span"); s.className = "pill " + (cls || ""); s.textContent = text; if (title) s.title = title; return s; }
 function renderTracking(){
   const box = $("track"); if (!box) return;
-  for (const id of ["track", "odBox", "mailBox", "ventesBox", "afaireBox", "banqueBox"]) if ($(id)) $(id).hidden = !auth.signedIn;
+  for (const id of ["track", "odBox", "mailBox", "ventesBox", "afaireBox", "banqueBox", "achRegBox"]) if ($(id)) $(id).hidden = !auth.signedIn;
   $("trackRefresh").disabled = $("mailRefresh").disabled = trackState.loading;
   const info = trackState.loading ? "Mise à jour…" : trackState.err ? trackState.err
     : trackState.at ? "Mis à jour à " + new Date(trackState.at).toLocaleTimeString("fr-FR", {hour: "2-digit", minute: "2-digit"}) : "";
