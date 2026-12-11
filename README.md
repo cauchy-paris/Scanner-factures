@@ -49,3 +49,12 @@ Render, Web Service gratuit relié à ce dépôt :
 ## Suivi
 
 La section « Suivi des envois » relit chaque document envoyé depuis cet appareil : renommé (nom `AAAAMMJJ_FOURNISSEUR_MONTANT€TTC`), classé (dans `Fournisseurs/…` ou `À vérifier`) et rapproché (colonne « Transaction Qonto » de `Dépenses 2026.xlsx`).
+
+## Dépôt Chorus Pro par API (relais)
+
+Variables Render du service `scanner-factures-api` : `CHORUS_CLIENT_ID`, `CHORUS_CLIENT_SECRET` (application PISTE abonnée à l'API Chorus Pro), `CHORUS_TECH_LOGIN`, `CHORUS_TECH_PASSWORD` (compte technique Chorus Pro). Facultatif : `CHORUS_SANDBOX=1` (bac à sable), `CHORUS_COORD_BANC_ID`.
+
+Points d'entrée (jeton Microsoft d'un compte autorisé, comme les autres) :
+- `GET /chorus/test` : contrôles sans effet (structure, coordonnées bancaires, Ville de Paris, recherche anti-doublon).
+- `GET /chorus/statut?numero=F-2026-NNN` : factures déjà déposées sous ce numéro.
+- `POST /chorus/deposer` : `{ numeroFacture, dateFacture, montantHT, montantTVA, montantTTC, numeroBC, objet, facture:{nom,base64}, bc:{nom,base64}, verifier }`. Refuse sans BC, si HT + TVA ≠ TTC, ou si le numéro est déjà sur Chorus. `verifier: true` contrôle tout sans rien envoyer. Cadre A6_ETAT_ACOMPTE_VALIDE_FOURNISSEUR, TVA sur les encaissements, destinataire 21750001600019, marché 20242024T12085.
