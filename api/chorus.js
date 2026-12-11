@@ -166,30 +166,29 @@ async function deposer(b){
 
   const facName = (String((b.facture && b.facture.nom) || numero).replace(/\.pdf$/i, "").replace(/[^\w\- .]+/g, "_").slice(0, 80) || numero) + ".pdf";
   const bcName = ("BC " + bcNum).replace(/\s/g, "_") + ".pdf";
+  // Factures de travaux : API FacturesTravaux (cpro/facturesTravaux/v1/soumettre). factures/v1/soumettre refuse les cadres A4 à A8.
+  // La facture part en base64 dans pieceJointePrincipale ; le BC est d'abord ajouté par transverses/ajouter/fichier.
   const body = {
-    modeDepot: "SAISIE_API",
-    numeroFactureSaisi: numero,
-    dateFacture: date,
+    cadreDeFacturation: { cadreFacturation: b.cadre || DEFAULTS.cadre },
+    deposant: { idStructureDeposant: c.fournisseur.id, roleDeposant: "FOURNISSEUR" },
     destinataire: { codeDestinataire: b.siretDestinataire || DEFAULTS.siretDestinataire },
-    fournisseur: Object.assign({ idFournisseur: c.fournisseur.id }, c.coord ? { codeCoordonneesBancairesFournisseur: c.coord.idCoordonneeBancaire } : {}),
-    cadreDeFacturation: { codeCadreFacturation: b.cadre || DEFAULTS.cadre },
-    references: { deviseFacture: "EUR", typeFacture: "FACTURE", typeTva: b.typeTva || DEFAULTS.typeTva, numeroMarche: b.numeroMarche || DEFAULTS.numeroMarche,
-      numeroBonCommande: bcNum, modePaiement: DEFAULTS.modePaiement },
-    lignePoste: [{ lignePosteNumero: 1, lignePosteReference: numero, lignePosteDenomination: String(b.objet || ("Facture " + numero)).slice(0, 200),
-      lignePosteQuantite: 1, lignePosteUnite: "lot", lignePosteMontantUnitaireHT: ht, lignePosteTauxTvaManuel: rate }],
+    formatDepot: "PDF_NON_SIGNE",
+    fournisseur: Object.assign({ idStructureFournisseur: c.fournisseur.id }, c.coord ? { idCoordonneesBancairesFournisseur: c.coord.idCoordonneeBancaire } : {}),
+    identification: { dateFacture: date, numeroFactureSaisi: numero },
     ligneTva: [{ ligneTvaTauxManuel: rate, ligneTvaMontantBaseHtParTaux: ht, ligneTvaMontantTvaParTaux: tva }],
-    montantTotal: { montantHtTotal: ht, montantTVA: tva, montantTtcTotal: ttc, montantAPayer: ttc },
-    pieceJointePrincipale: [{ pieceJointePrincipaleDesignation: numero, pieceJointePrincipaleId: 0 }],
-    pieceJointeComplementaire: [{ pieceJointeComplementaireDesignation: "BC " + bcNum, pieceJointeComplementaireType: c.typeBC,
-      pieceJointeComplementaireId: 0, pieceJointeComplementaireIdLiaison: 0, pieceJointeComplementaireNumeroLigneFacture: 0 }]
+    montantsTotaux: { montantHtTotal: ht, montantTVA: tva, montantTtcAvantRemise: ttc, montantTtcTotal: ttc, montantAPayer: ttc },
+    pieceJointePrincipale: { pieceJointePrincipaleDesignation: facName, fichierPieceJointePrincipale: "" },
+    pieceJointeComplementaire: [{ pieceJointeComplementaireDesignation: "BC " + bcNum, pieceJointeComplementaireType: c.typeBC, pieceJointeComplementaireId: 0 }],
+    references: { deviseFactureTravaux: "EUR", modePaiement: DEFAULTS.modePaiement, typeTva: b.typeTva || DEFAULTS.typeTva,
+      numeroMarche: b.numeroMarche || DEFAULTS.numeroMarche, numeroBonCommande: bcNum }
   };
   if (b.verifier) return { ok: true, verifier: true, environnement: SANDBOX ? "bac à sable" : "production", message: "Contrôles réussis, rien n'a été envoyé.", requete: body };
 
-  body.pieceJointePrincipale[0].pieceJointePrincipaleId = await addFile(unPdfA(fac), facName);
   body.pieceJointeComplementaire[0].pieceJointeComplementaireId = await addFile(bc, bcName);
-  const r = await call("cpro/factures/v1/soumettre", body);
-  return { ok: true, environnement: SANDBOX ? "bac à sable" : "production", numeroFacture: numero, identifiantFactureCPP: r.identifiantFactureCPP,
-    numeroFluxChorus: r.numeroFacture, statut: r.statutFacture, dateDepot: r.dateDepot, empreinteCertificatDepot: r.empreinteCertificatDepot || "" };
+  body.pieceJointePrincipale.fichierPieceJointePrincipale = unPdfA(fac).toString("base64");
+  const r = await call("cpro/facturesTravaux/v1/soumettre", body);
+  return { ok: true, environnement: SANDBOX ? "bac à sable" : "production", numeroFacture: numero, idFactureTravaux: r.idFactureTravaux,
+    numeroChorus: r.numeroFactureTravaux, statut: r.statutFactureTravaux, dateDepot: r.dateDepotFactureTravaux, empreinteCertificatDepot: r.empreinteCertificatDepot || "" };
 }
 
 // Factures déjà déposées (pour suivi) : statut d'une facture par numéro
