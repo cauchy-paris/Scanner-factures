@@ -1,0 +1,415 @@
+"use strict";
+/* ---------- Ventes : bons de commande Ville de Paris → facture ITS → dépôt Chorus → rangement ----------
+   1. Détection : le relais lit les mails Gmail (BC de Lydia Sentier…) et l'appli lit Outlook (si autorisé) ; chaque PDF est lu,
+      seuls les bons de commande sont gardés (n° 450…, montants, devis D-AAAA-NNN). Le BC est copié dans _Automatisation/Bons de commande.
+   2. Comparaison : l'Assistant ITS (favori, dans un onglet ITS ouvert par l'appli) lit les devis et factures d'ITS.
+   3. Sur clic « Facturer et déposer » (validation des montants par l'utilisateur) : l'assistant crée la facture dans ITS,
+      l'appli range facture + devis + BC dans Facture/A envoyer/<n° - objet>, dépose sur Chorus par le relais (/chorus/deposer, inchangé),
+      puis déplace le dossier dans « En attente de paiement ».
+   Registre : _Automatisation/bons_commande.json (relu et fusionné avant chaque écriture, rien n'est jamais effacé). */
+const BC_LEDGER = "bons_commande.json", BC_FOLDER = "Bons de commande";
+const ITS_ORIGIN = "https://www.idea-to-software.com";
+const ITS_URL = CFG.itsUrl || ITS_ORIGIN + "/votre-espace/devis_liste.php";
+const FACT_ROOT = CFG.facturesRoot || "Cauchy/01_Production/2026/Facture";
+const CHORUS_URL = "https://portail.chorus-pro.gouv.fr/";
+const ASSIST_SRC = location.origin + location.pathname.replace(/[^/]*$/, "") + "its-assistant.js";
+const BOOKMARKLET = "javascript:(function(){var s=document.createElement('script');s.src='" + ASSIST_SRC + "?v='+Date.now();document.body.appendChild(s);})();";
+
+let bcLedger = null, bcBusy = false, its = { win: null, ready: false, devis: {}, factures: {}, lu: 0 }, outlookState = "";
+const bcProgress = [];
+const pending = {};   // réponses attendues de l'assistant ITS, par id
+
+/* ---------- Registre ---------- */
+function emptyLedger(){ return { version: 1, bc: {}, mails: {} }; }
+async function loadBcLedger(){ const j = await autoFile(BC_LEDGER); bcLedger = Object.assign(emptyLedger(), j || {}); return bcLedger; }
+// Fusion : relit le fichier, garde chaque BC (entrée la plus récente gagne), ne supprime jamais rien
+async function saveBcLedger(){
+  const cur = Object.assign(emptyLedger(), (await autoFile(BC_LEDGER)) || {});
+  for (const [k, v] of Object.entries(bcLedger.bc)) { const o = cur.bc[k]; if (!o || String(v.maj || "") >= String(o.maj || "")) cur.bc[k] = v; }
+  for (const [k, v] of Object.entries(cur.bc)) if (!bcLedger.bc[k]) bcLedger.bc[k] = v;
+  Object.assign(cur.mails, bcLedger.mails); bcLedger.mails = cur.mails;
+  await saveAutoFile(BC_LEDGER, cur); bcLedger = cur;
+}
+function setBc(num, patch){
+  const e = bcLedger.bc[num] = Object.assign(bcLedger.bc[num] || { bc: num, cree: new Date().toISOString() }, patch, { maj: new Date().toISOString() });
+  return e;
+}
+
+/* ---------- Lecture d'un PDF de bon de commande ---------- */
+const frNum = s => { const n = parseFloat(String(s || "").replace(/[\s .]/g, "").replace(",", ".")); return isFinite(n) ? n : null; };
+function parseBcText(t){
+  t = String(t || "").replace(/\s+/g, " ");
+  if (!/bon de commande/i.test(t) || !/ordre de service|lignes de commande/i.test(t) || /\bF-20\d{2}-\d+/.test(t)) return null;   // pas une facture ni une attestation
+  const bc = ((/Bon de commande\s*(?:\/[^0-9]{0,40})?\s*(450\d{7})/i.exec(t) || /\b(450\d{7})\b/.exec(t)) || [])[1];
+  if (!bc) return null;
+  const m = (re) => (re.exec(t) || [])[1];
+  let ht = frNum(m(/Montant HT\s*:\s*([\d.\s]*\d,\d{2})/i)), tva = frNum(m(/Montant TVA\s*:\s*([\d.\s]*\d,\d{2})/i)), ttc = frNum(m(/Montant TTC\s*:\s*([\d.\s]*\d,\d{2})/i));
+  const tot = /Total\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})/.exec(t);
+  if (tot && !(ht && tva !== null && ttc && Math.abs(ht + tva - ttc) < 0.011)) { ht = frNum(tot[1]); tva = frNum(tot[2]); ttc = frNum(tot[3]); }
+  const d = /Date d'.mission\s*:\s*(\d{2})\.(\d{2})\.(\d{4})/i.exec(t);
+  const dv = /\b0001\d\s+D-?(20\d{2})-?(\d{3,4})/.exec(t) || /\bD-?(20\d{2})-?(\d{3,4})\b/.exec(t);
+  const lignes = [...new Set((t.match(/\b000\d0\s+D-?20\d{2}-?\d{3,4}/g) || []).map(x => x.replace(/^000\d0\s+/, "").replace(/^D-?(20\d{2})-?/, "D-$1-")))];
+  let designation = "";
+  if (dv) { const after = t.slice(t.indexOf(dv[0]) + dv[0].length); designation = (after.split(/\s+\d+(?:\s+UO)?\s+\d+\.\d{2}\s/)[0] || "").trim().slice(0, 80); }
+  return { bc, ht, tva, ttc, date: d ? d[3] + "-" + d[2] + "-" + d[1] : "", devisRef: dv ? "D-" + dv[1] + "-" + dv[2] : "", designation,
+    marche: m(/March. n°\s*(\w+)/i) || "", devisMultiples: lignes.length > 1 ? lignes : undefined, emetteur: (m(/^\s*(?:Ville\s+)?(\S+)\s+N°SIRET/i) || "").trim() };
+}
+async function pdfText(blob){
+  const lib = await loadPdfJs();
+  const pdf = await lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
+  try { let s = ""; for (let i = 1; i <= Math.min(pdf.numPages, 3); i++) s += " " + (await (await pdf.getPage(i)).getTextContent()).items.map(x => x.str).join(" "); return s; }
+  finally { pdf.destroy(); }
+}
+
+/* ---------- OneDrive ---------- */
+const enc = p => p.split("/").map(encodeURIComponent).join("/");
+async function childFolder(parentId, name){
+  try { return await graph("/me/drive/items/" + parentId + ":/" + encodeURIComponent(name) + "?$select=id,name,webUrl"); }
+  catch(e) { if (e.status !== 404) throw e; }
+  return graph("/me/drive/items/" + parentId + "/children", { method: "POST", json: { name, folder: {}, "@microsoft.graph.conflictBehavior": "fail" } });
+}
+// Dépose un fichier sans jamais écraser : s'il existe déjà, on garde celui qui est en place
+async function putNew(parentId, name, blob){
+  try { return { item: await graph("/me/drive/items/" + parentId + ":/" + encodeURIComponent(name) + ":/content?@microsoft.graph.conflictBehavior=fail", { method: "PUT", body: blob, headers: { "Content-Type": "application/pdf" } }), nouveau: true }; }
+  catch(e) { if (e.status !== 409) throw e; return { item: await graph("/me/drive/items/" + parentId + ":/" + encodeURIComponent(name) + "?$select=id,name,webUrl"), nouveau: false }; }
+}
+const safeName = s => String(s || "").replace(/[\\/:*?"<>|#%]+/g, " ").replace(/[\s.]+$/, "").replace(/^\s+/, "").slice(0, 150);
+
+/* ---------- Détection des nouveaux BC ---------- */
+async function addBcPdf(blob, source){
+  const text = await pdfText(blob);
+  let info = parseBcText(text);
+  // BC scanné (image sans texte) : numéro pris dans le nom du fichier, montants à vérifier sur le PDF
+  const fromName = /\b(450\d{7})\b/.exec(source.fichier || "");
+  if (!info && fromName && text.replace(/\s/g, "").length < 30) info = { bc: fromName[1], ht: null, tva: null, ttc: null, date: "", devisRef: "", designation: "", illisible: true };
+  if (!info) return null;
+  const known = bcLedger.bc[info.bc];
+  if (known && known.pdf) { if (!(known.sources || []).some(s => s.id === source.id)) setBc(info.bc, { sources: (known.sources || []).concat(source) }); return null; }
+  const folder = await childFolder(CFG.automationFolderId, BC_FOLDER);
+  const up = await putNew(folder.id, "BC " + info.bc + ".pdf", blob);
+  setBc(info.bc, Object.assign({}, info, { statut: (known && known.statut) || "nouveau", pdf: { id: up.item.id, url: up.item.webUrl || "" }, sources: ((known && known.sources) || []).concat(source) }));
+  return info.bc;
+}
+async function scanGmailBc(days, msg){
+  const cfg = await loadGmailCfg(); if (!cfg) return { note: "Gmail non configuré (⚙ Configuration)" };
+  const skip = Object.keys(bcLedger.mails).filter(k => k.startsWith("g:")).map(k => k.slice(2)).slice(-500);
+  const r = await gmailCall("/gmail/bc", { blob: cfg.blob, days, skip, max: 12 });
+  const added = [];
+  for (const m of r.messages || []) {
+    for (const a of m.attachments || []) {
+      msg("Lecture de " + a.name + "…");
+      try { const n = await addBcPdf(b64Blob(a.data, "application/pdf"), { type: "gmail", id: "g:" + m.msgid, de: m.from, objet: m.subject, date: m.date, fichier: a.name }); if (n) added.push(n); }
+      catch(e) { bcProgress.unshift("Gmail, " + a.name + " : lecture impossible (" + (e.message || e) + ")"); }
+    }
+    bcLedger.mails["g:" + m.msgid] = new Date().toISOString().slice(0, 10);
+  }
+  return { added, more: r.more };
+}
+// Outlook : jeton Mail.Read obtenu à part (le jeton principal de l'appli ne change pas)
+async function mailToken(){
+  if (!auth.tok || !auth.tok.refresh) return null;
+  const r = await fetch(AUTHORITY + "/oauth2/v2.0/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: CLIENT_ID, scope: "https://graph.microsoft.com/Mail.Read", grant_type: "refresh_token", refresh_token: auth.tok.refresh }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { outlookState = /consent|AADSTS65001|invalid_grant/i.test((j.error || "") + " " + (j.error_description || "")) ? "consent" : "erreur"; return null; }
+  outlookState = "ok"; return j.access_token;
+}
+async function allowOutlook(){
+  const verifier = randStr(48), state = randStr(16);
+  const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  sessionStorage.setItem("scanner.pkce", JSON.stringify({ verifier, state, silent: false }));
+  store.set("scanner.tab.v2", "ventes");
+  const p = new URLSearchParams({ client_id: CLIENT_ID, response_type: "code", redirect_uri: REDIRECT_URI, response_mode: "query",
+    scope: SCOPES + " Mail.Read", state, code_challenge: challenge, code_challenge_method: "S256" });
+  if (auth.user && auth.user.mail) p.set("login_hint", auth.user.mail);
+  location.assign(AUTHORITY + "/oauth2/v2.0/authorize?" + p);
+}
+async function scanOutlookBc(days, msg){
+  const tok = await mailToken(); if (!tok) return { note: outlookState === "consent" ? "Outlook non autorisé" : "Outlook indisponible" };
+  const since = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
+  const q = encodeURIComponent('"hasAttachments:true AND received>=' + since + ' AND (subject:BC OR subject:commande OR attachment:450)"');
+  const h = { Authorization: "Bearer " + tok };
+  const r = await fetch(GRAPH + "/me/messages?$search=" + q + "&$top=40&$select=id,subject,from,receivedDateTime", { headers: h });
+  if (!r.ok) return { note: "Outlook : recherche impossible (HTTP " + r.status + ")" };
+  const added = [];
+  for (const m of (await r.json()).value || []) {
+    if (bcLedger.mails["o:" + m.id]) continue;
+    const al = await (await fetch(GRAPH + "/me/messages/" + m.id + "/attachments?$select=id,name,contentType,size", { headers: h })).json().catch(() => ({}));
+    for (const a of (al.value || []).filter(a => /pdf/i.test(a.contentType || "") || /\.pdf$/i.test(a.name || ""))) {
+      msg("Lecture de " + a.name + " (Outlook)…");
+      try {
+        const b = await fetch(GRAPH + "/me/messages/" + m.id + "/attachments/" + a.id + "/$value", { headers: h });
+        if (!b.ok) throw new Error("HTTP " + b.status);
+        const n = await addBcPdf(await b.blob(), { type: "outlook", id: "o:" + m.id, de: (m.from && m.from.emailAddress && m.from.emailAddress.address) || "", objet: m.subject || "", date: m.receivedDateTime, fichier: a.name });
+        if (n) added.push(n);
+      } catch(e) { bcProgress.unshift("Outlook, " + a.name + " : lecture impossible (" + (e.message || e) + ")"); }
+    }
+    bcLedger.mails["o:" + m.id] = new Date().toISOString().slice(0, 10);
+  }
+  return { added };
+}
+async function detectBc(manual){
+  if (bcBusy || !auth.signedIn || !CFG.automationFolderId) return;
+  bcBusy = true; renderVentes();
+  const msg = t => { const el = $("bcMsg"); if (el) el.textContent = t; };
+  try {
+    msg("Lecture du registre…"); await loadBcLedger();
+    const days = manual ? 45 : 21;
+    const g = await scanGmailBc(days, msg).catch(e => ({ note: "Gmail : " + (e.message || e) }));
+    const o = await scanOutlookBc(days, msg).catch(e => ({ note: "Outlook : " + (e.message || e) }));
+    const added = [...(g.added || []), ...(o.added || [])];
+    await saveBcLedger();
+    store.set("scanner.bc.last", Date.now());
+    msg((added.length ? added.length + " nouveau" + (added.length > 1 ? "x" : "") + " BC trouvé" + (added.length > 1 ? "s" : "") + " (" + added.join(", ") + "). " : "Aucun nouveau BC. ") + [g.note, o.note].filter(Boolean).join(" · "));
+    if (its.ready) itsAnalyse();
+  } catch(e) { msg("Recherche des BC impossible : " + (e.status ? errText(e) : (e.message || e))); }
+  finally { bcBusy = false; renderVentes(); }
+}
+
+/* ---------- Assistant ITS ---------- */
+function itsSend(m){ if (its.win && !its.win.closed) its.win.postMessage(Object.assign({ to: "its-assistant" }, m), ITS_ORIGIN); }
+function itsAsk(m, kind, timeout){
+  const id = Math.random().toString(36).slice(2);
+  return new Promise((ok, ko) => {
+    const t = setTimeout(() => { delete pending[id]; ko(new Error("ITS ne répond pas (onglet fermé ou déconnecté ?)")); }, timeout || 60000);
+    pending[id] = { kind, ok: v => { clearTimeout(t); ok(v); } };
+    itsSend(Object.assign({ id }, m));
+  });
+}
+window.addEventListener("message", ev => {
+  if (ev.origin !== ITS_ORIGIN || !ev.data || ev.data.from !== "its-assistant") return;
+  const m = ev.data;
+  its.win = ev.source;
+  if (m.kind === "its-ready") { if (!its.ready) { its.ready = true; itsSend({ kind: "hello" }); itsAnalyse(); } renderVentes(); return; }
+  if (m.kind === "its-progress") { bcProgress.unshift(m.bc + " : " + m.step); renderVentes(); return; }
+  const p = pending[m.id]; if (!p) return;
+  if (m.kind === "its-error") { delete pending[m.id]; p.ok({ error: m.error }); return; }
+  if (m.kind === p.kind) { delete pending[m.id]; p.ok(m); }
+});
+async function itsAnalyse(){
+  if (!its.ready || !bcLedger) return;
+  try {
+    const r = await itsAsk({ kind: "analyse", devis: [] }, "its-analyse-result", 90000);
+    if (r.error) throw new Error(r.error);
+    its.devis = r.devis || {}; its.factures = r.facturesParBC || {}; its.lu = Date.now();
+    // BC déjà facturés dans ITS (avant l'appli, ou à la main) : on le note, sans rien déposer
+    let changed = false;
+    for (const e of Object.values(bcLedger.bc)) {
+      const f = its.factures[e.bc];
+      if (f && f.length && ["nouveau", "erreur"].includes(e.statut || "nouveau") && !(e.facture && e.facture.numero)) {
+        setBc(e.bc, { statut: "facture_its", facture: { numero: f[0].numero, date: f[0].date, ttc: f[0].ttc }, motif: "déjà facturé dans ITS (" + f.map(x => x.numero).join(", ") + ") : dépôt Chorus à vérifier" });
+        changed = true;
+      }
+    }
+    if (changed) await saveBcLedger();
+    renderVentes();
+    await verifierChorus();
+  } catch(e) { bcProgress.unshift("ITS : " + (e.message || e)); }
+  renderVentes();
+}
+// Factures ITS faites hors de l'appli : le relais (lecture seule, /chorus/statut) dit si elles sont déjà sur Chorus
+async function verifierChorus(){
+  const list = Object.values(bcLedger.bc).filter(e => e.statut === "facture_its" && e.facture && e.facture.numero && !e.chorusVerifie);
+  if (!list.length) return;
+  let changed = false;
+  for (const e of list) {
+    try {
+      const j = await (await relay("/chorus/statut?numero=" + encodeURIComponent(e.facture.numero), await getToken())).json();
+      if ((j.factures || []).length) setBc(e.bc, { statut: "depose", chorus: { avant: true, statut: j.factures[0].statut || "" }, certificat: null, motif: "", chorusVerifie: true });
+      else setBc(e.bc, { chorusVerifie: true, motif: "facturé dans ITS (" + e.facture.numero + ") mais pas trouvé sur Chorus : à déposer" });
+      changed = true;
+    } catch(x) { bcProgress.unshift(e.bc + " : vérification Chorus impossible (" + (x.message || x) + ")"); break; }
+  }
+  if (changed) await saveBcLedger();
+}
+function openIts(){
+  its.win = window.open(ITS_URL, "scannerIts");
+  its.ready = false; renderVentes();
+}
+
+/* ---------- Facturer et déposer ---------- */
+const ab64 = buf => { const u = new Uint8Array(buf); let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+async function relayPost(path, body){
+  const r = await fetch(API_URL + path, { method: "POST", headers: { Authorization: "Bearer " + await getToken(), "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+  return j;
+}
+async function listChildren(id){
+  const out = []; let url = "/me/drive/items/" + id + "/children?$select=id,name,webUrl,folder&$top=200";
+  while (url) { const j = await graph(url); out.push(...(j.value || [])); url = j["@odata.nextLink"] || ""; }
+  return out;
+}
+async function findInvoiceFolder(numero){
+  for (const lieu of ["A envoyer", "En attente de paiement", "Payé"]) {
+    let root; try { root = await factRoot(lieu); } catch(e) { if (e.status === 404) continue; throw e; }
+    const f = (await listChildren(root.id)).find(x => x.folder && (x.name === numero || x.name.startsWith(numero + " ")));
+    if (f) return Object.assign(f, { lieu });
+  }
+  return null;
+}
+async function factRoot(name){ return graph("/me/drive/root:/" + enc(FACT_ROOT + "/" + name) + "?$select=id,name"); }
+async function facturerUn(e){
+  const step = t => { bcProgress.unshift(e.bc + " : " + t); renderVentes(); };
+  const devis = its.devis[e.devisRef] || {};
+  if (!(e.facture && e.facture.numero) && (e.illisible || e.devisMultiples || !e.devisRef)) throw new Error("ce BC ne peut pas être facturé automatiquement (" + bcCompare(e).text + ")");
+  // 1. facture ITS
+  setBc(e.bc, { statut: "en_cours", motif: "" });
+  const r = await itsAsk({ kind: "facturer", bc: e.bc, devisRef: e.devisRef, devisId: devis.id }, "its-facture", 180000);
+  if (!r.ok) throw new Error("ITS : " + r.error);
+  const fac = { numero: r.numero, date: r.date, ht: r.ht, tva: r.tva, ttc: r.ttc, objet: r.objet || devis.objet || e.designation || "" };
+  setBc(e.bc, { statut: "facture_its", facture: fac, devisRef: r.devisRef || e.devisRef });
+  await saveBcLedger();
+  step(fac.numero + " créée dans ITS (" + eur(fac.ttc) + ")");
+  // 2. contrôles avant tout envoi
+  if (!(fac.ht > 0 && fac.ttc > 0) || Math.abs(fac.ht + fac.tva - fac.ttc) > 0.011) throw new Error(fac.numero + " : HT + TVA ≠ TTC dans ITS, rien n'a été déposé");
+  if (e.ttc && Math.abs(fac.ttc - e.ttc) > 0.02) throw new Error(fac.numero + " : TTC " + eur(fac.ttc) + " ≠ BC " + eur(e.ttc) + ", rien n'a été déposé (à vérifier)");
+  // 3. dossier « A envoyer/<n° - objet> » : facture + devis + BC, sans rien écraser
+  const bcBlob = await downloadItem(e.pdf.id);
+  const facBlob = new Blob([r.facturePdf], { type: "application/pdf" });
+  const aEnvoyer = await factRoot("A envoyer");
+  const exist = await findInvoiceFolder(fac.numero);   // dossier déjà là (A envoyer, En attente, Payé) : on le complète sans doublon
+  const dir = exist || await childFolder(aEnvoyer.id, safeName(fac.numero + " - " + String(fac.objet).replace(/\//g, "")));
+  if (exist) step("dossier existant réutilisé : " + exist.lieu + "/" + exist.name);
+  await putNew(dir.id, fac.numero + ".pdf", facBlob);
+  if (r.devisPdf) await putNew(dir.id, (r.devisRef || e.devisRef) + ".pdf", new Blob([r.devisPdf], { type: "application/pdf" }));
+  await putNew(dir.id, "BC " + e.bc + ".pdf", bcBlob);
+  setBc(e.bc, { dossier: { id: dir.id, nom: dir.name, url: dir.webUrl || "", lieu: exist ? exist.lieu : "A envoyer" } });
+  if (!exist) step("dossier « " + dir.name + " » créé dans A envoyer");
+  // 4. dépôt Chorus (relais existant, contrôles et anti-doublon côté relais)
+  step("dépôt sur Chorus…");
+  const c = await relayPost("/chorus/deposer", { numeroFacture: fac.numero, dateFacture: fac.date, montantHT: fac.ht, montantTVA: fac.tva, montantTTC: fac.ttc,
+    numeroBC: e.bc, objet: fac.objet, facture: { nom: fac.numero + ".pdf", base64: ab64(r.facturePdf) }, bc: { nom: "BC " + e.bc + ".pdf", base64: ab64(await bcBlob.arrayBuffer()) } });
+  if (c.deja) step(fac.numero + " était déjà sur Chorus : rien n'a été renvoyé");
+  else step(fac.numero + " déposée sur Chorus (n° " + (c.numeroChorus || c.idFactureTravaux || "?") + ")");
+  setBc(e.bc, { statut: "depose", chorus: { deja: !!c.deja, id: c.idFactureTravaux || "", numero: c.numeroChorus || "", statut: c.statut || "", date: c.dateDepot || new Date().toISOString() }, certificat: false });
+  await saveBcLedger();
+  // 5. dossier déplacé dans « En attente de paiement » (jamais par-dessus un dossier existant)
+  if (exist && exist.lieu !== "A envoyer") { setBc(e.bc, { statut: "range" }); await saveBcLedger(); return; }
+  try {
+    const attente = await factRoot("En attente de paiement");
+    await graph("/me/drive/items/" + dir.id + "?@microsoft.graph.conflictBehavior=fail", { method: "PATCH", json: { parentReference: { id: attente.id } } });
+    setBc(e.bc, { statut: "range", dossier: { id: dir.id, nom: dir.name, url: dir.webUrl || "", lieu: "En attente de paiement" } });
+    step("dossier rangé dans En attente de paiement");
+  } catch(x) { setBc(e.bc, { motif: "déposée, mais dossier laissé dans A envoyer (" + (x.status === 409 ? "un dossier du même nom existe déjà" : errText(x)) + ")" }); step("dossier laissé dans A envoyer"); }
+  await saveBcLedger();
+}
+async function facturerSelection(){
+  const sel = [...document.querySelectorAll("#bcList input[data-bc]:checked")].map(i => bcLedger.bc[i.dataset.bc]).filter(Boolean);
+  if (!sel.length || bcBusy) return;
+  if (!its.ready) { alert("Ouvrez d'abord ITS avec le bouton « Ouvrir ITS », puis cliquez sur le favori « Assistant ITS » dans l'onglet ITS."); return; }
+  const total = sel.reduce((s, e) => s + (e.ttc || 0), 0);
+  if (!confirm("Créer " + sel.length + " facture" + (sel.length > 1 ? "s" : "") + " dans ITS et les déposer sur Chorus Pro ?\n\n" +
+    sel.map(e => "BC " + e.bc + " · " + e.devisRef + " · " + eur(e.ttc)).join("\n") + "\n\nTotal TTC : " + eur(total))) return;
+  bcBusy = true; renderVentes();
+  try {
+    await loadBcLedger();
+    for (const s of sel) {
+      const e = bcLedger.bc[s.bc];
+      if (!e || ["depose", "range"].includes(e.statut)) continue;
+      try { await facturerUn(e); }
+      catch(x) { bcProgress.unshift(e.bc + " : " + (x.message || x)); setBc(e.bc, { statut: (bcLedger.bc[e.bc].facture && bcLedger.bc[e.bc].facture.numero) ? "facture_its" : "erreur", motif: x.message || String(x) }); await saveBcLedger().catch(() => {}); }
+      renderVentes();
+    }
+  } finally { bcBusy = false; renderVentes(); itsAnalyse(); }
+}
+// Facture déjà faite dans ITS mais pas encore déposée : dépôt seul (même contrôle, même relais)
+async function deposerSeul(e){
+  if (!its.ready) { alert("Ouvrez d'abord ITS (bouton « Ouvrir ITS » puis favori « Assistant ITS »)."); return; }
+  if (!confirm("Déposer sur Chorus la facture " + (e.facture && e.facture.numero) + " du BC " + e.bc + " (" + eur(e.ttc) + ") ?\n\nLe relais vérifie d'abord qu'elle n'y est pas déjà.")) return;
+  bcBusy = true; renderVentes();
+  try { await facturerUn(e); } catch(x) { bcProgress.unshift(e.bc + " : " + (x.message || x)); setBc(e.bc, { motif: x.message || String(x) }); await saveBcLedger().catch(() => {}); }
+  finally { bcBusy = false; renderVentes(); }
+}
+
+/* ---------- Affichage ---------- */
+function bcCompare(e){
+  const d = its.devis[e.devisRef];
+  if (e.illisible) return { cls: "err", text: "BC scanné : montants et devis à lire sur le PDF, facture à faire dans ITS", ok: false };
+  if (e.devisMultiples) return { cls: "err", text: "BC à plusieurs devis (" + e.devisMultiples.join(", ") + ") : facture à faire dans ITS", ok: false };
+  if (!e.devisRef) return { cls: "err", text: "Aucun devis cité sur le BC", ok: false };
+  if (!its.ready) return { cls: "", text: "Ouvrez ITS pour comparer au devis", ok: false };
+  if (!d) return { cls: "err", text: "Devis " + e.devisRef + " introuvable dans ITS", ok: false };
+  if (/factur/i.test(d.etat) && !(its.factures[e.bc] || []).length) return { cls: "err", text: "Devis déjà « Facturé » sans ce BC : à vérifier dans ITS", ok: false };
+  const diff = Math.round(((d.ttc || 0) - (e.ttc || 0)) * 100) / 100;
+  if (Math.abs(diff) < 0.005) return { cls: "ok", text: "Montants identiques", ok: true };
+  if (Math.abs(diff) <= 0.02) return { cls: "warn", text: "Écart de " + eur(Math.abs(diff)) + " (arrondi ITS)", ok: true };
+  return { cls: "err", text: "Écart de " + eur(diff) + " entre devis et BC", ok: false };
+}
+const ST = { nouveau: ["À facturer", "busy"], erreur: ["Erreur", "err"], en_cours: ["En cours…", "busy"], facture_its: ["Facturé dans ITS", "warn"], depose: ["Déposé sur Chorus", "ok"], range: ["Déposé et rangé", "ok"], ignore: ["Ignoré", ""] };
+function renderVentes(){
+  const box = $("bcList"); if (!box) return;
+  const L = bcLedger ? Object.values(bcLedger.bc) : [];
+  const todo = L.filter(e => ["nouveau", "erreur", "en_cours"].includes(e.statut || "nouveau")).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const aDeposer = L.filter(e => e.statut === "facture_its");
+  const done = L.filter(e => ["depose", "range"].includes(e.statut)).sort((a, b) => String(b.maj).localeCompare(String(a.maj))).slice(0, 25);
+  $("bcCount").textContent = bcLedger === null ? "…" : todo.length ? todo.length + " BC à facturer · " + eur(todo.reduce((s, e) => s + (e.ttc || 0), 0)) + " TTC" : "Aucun BC à facturer";
+  const tv = $("tabVentesBadge"); if (tv) { tv.textContent = todo.length || ""; tv.hidden = !todo.length; }
+  $("itsState").textContent = its.ready ? "ITS connecté" + (its.lu ? " · devis lus à " + new Date(its.lu).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "") : its.win && !its.win.closed ? "ITS ouvert : cliquez sur le favori « Assistant ITS » dans l'onglet ITS" : "ITS non connecté";
+  $("itsState").className = "pill " + (its.ready ? "ok" : its.win ? "warn" : "");
+  $("bcOutlook").hidden = outlookState !== "consent";
+  $("bcScan").disabled = bcBusy;
+  box.textContent = "";
+  const row = (e, withBox) => {
+    const el = document.createElement("div"); el.className = "trow";
+    const top = document.createElement("div"); top.className = "ttop";
+    const lab = document.createElement("label"); lab.className = "bcsel";
+    const cmp = bcCompare(e);
+    if (withBox) { const cb = document.createElement("input"); cb.type = "checkbox"; cb.dataset.bc = e.bc; cb.checked = cmp.ok && (e.statut || "nouveau") === "nouveau"; cb.disabled = bcBusy || e.statut === "en_cours"; cb.onchange = updateGo; cb.setAttribute("aria-label", "Facturer le BC " + e.bc); lab.append(cb); }
+    const nm = document.createElement("span"); nm.className = "tname"; nm.textContent = "BC " + e.bc + " · " + ((its.devis[e.devisRef] && its.devis[e.devisRef].objet) || e.designation || "");
+    lab.append(nm); top.append(lab);
+    if (e.pdf && e.pdf.url) { const a = document.createElement("a"); a.href = e.pdf.url; a.target = "_blank"; a.rel = "noopener"; a.className = "btn ghost small"; a.textContent = "PDF"; top.append(a); }
+    const chips = document.createElement("div"); chips.className = "row";
+    const st = ST[e.statut || "nouveau"] || [e.statut, ""];
+    chips.append(chip(st[0], st[1]), chip("BC " + eur(e.ttc) + " TTC"));
+    const d = its.devis[e.devisRef];
+    if (e.devisRef) chips.append(chip(e.devisRef + (d ? " · " + eur(d.ttc) : "")));
+    if (withBox) chips.append(chip(cmp.text, cmp.cls));
+    if (e.facture && e.facture.numero) chips.append(chip(e.facture.numero, "ok"));
+    if (["depose", "range"].includes(e.statut) && e.certificat === false) chips.append(chip("Certificat à récupérer sur Chorus", "warn"));
+    if (e.chorus && e.chorus.avant) chips.append(chip("Déposée avant l'appli"));
+    if (e.dossier && e.dossier.url) { const a = document.createElement("a"); a.href = e.dossier.url; a.target = "_blank"; a.rel = "noopener"; a.className = "pill"; a.textContent = "Dossier : " + e.dossier.lieu; chips.append(a); }
+    el.append(top, chips);
+    if (e.motif) el.append(motifLine(e.motif));
+    const acts = document.createElement("div"); acts.className = "row";
+    if (e.statut === "facture_its") acts.append(mkBtn("Déposer sur Chorus", () => deposerSeul(e), bcBusy));
+    if (["nouveau", "erreur", "facture_its"].includes(e.statut || "nouveau")) acts.append(mkBtn("Ignorer", async () => { if (!confirm("Ignorer le BC " + e.bc + " ? Il reste dans le registre et peut être réaffiché.")) return; setBc(e.bc, { statut: "ignore", avant: e.statut || "nouveau" }); renderVentes(); await saveBcLedger(); }, bcBusy));
+    if (acts.childNodes.length) el.append(acts);
+    return el;
+  };
+  if (!todo.length && !aDeposer.length) { const p = document.createElement("div"); p.className = "hint"; p.textContent = bcLedger === null ? "Chargement…" : "Rien à facturer pour l'instant. Les BC reçus par mail apparaissent ici automatiquement."; box.append(p); }
+  for (const e of todo) box.append(row(e, true));
+  if (aDeposer.length) { const h = document.createElement("div"); h.className = "label"; h.textContent = "Facturés dans ITS, dépôt Chorus à vérifier ou à faire"; box.append(h); for (const e of aDeposer) box.append(row(e, false)); }
+  const hist = $("bcDone"); hist.textContent = "";
+  for (const e of done) hist.append(row(e, false));
+  if (!done.length) { const p = document.createElement("div"); p.className = "hint"; p.textContent = "Aucune facture déposée depuis l'appli pour l'instant."; hist.append(p); }
+  const ign = L.filter(e => e.statut === "ignore");
+  $("bcShowIgnored").hidden = !ign.length; $("bcShowIgnored").textContent = "Réafficher les BC ignorés (" + ign.length + ")";
+  $("bcLog").textContent = bcProgress.slice(0, 12).join("\n");
+  $("bcLog").hidden = !bcProgress.length;
+  updateGo();
+}
+function updateGo(){
+  const n = document.querySelectorAll("#bcList input[data-bc]:checked").length;
+  const b = $("bcGo"); if (!b) return;
+  b.disabled = !n || bcBusy || !its.ready;
+  b.textContent = bcBusy ? "Traitement en cours…" : "Facturer et déposer sur Chorus" + (n ? " (" + n + ")" : "");
+}
+function initVentes(){
+  if (!$("bcList")) return;
+  $("itsOpen").onclick = openIts;
+  $("itsBookmark").href = BOOKMARKLET;
+  $("itsBookmark").onclick = ev => { ev.preventDefault(); alert("Glissez ce bouton dans la barre des favoris de Chrome (une seule fois). Ensuite, dans l'onglet ITS ouvert par Scanner, cliquez sur ce favori."); };
+  $("bcScan").onclick = () => detectBc(true);
+  $("bcGo").onclick = facturerSelection;
+  $("bcOutlook").onclick = allowOutlook;
+  $("bcChorus").href = CHORUS_URL;
+  $("bcShowIgnored").onclick = async () => { for (const e of Object.values(bcLedger.bc)) if (e.statut === "ignore") setBc(e.bc, { statut: e.avant || "nouveau" }); renderVentes(); await saveBcLedger(); };
+}
+// Au démarrage : registre, puis recherche automatique au plus toutes les 2 heures
+async function ventesBoot(){
+  if (!CFG.automationFolderId) return;
+  try { await loadBcLedger(); renderVentes(); } catch(e) { $("bcMsg").textContent = "Registre des BC illisible : " + (e.message || e); return; }
+  if (Date.now() - store.get("scanner.bc.last", 0) > 2 * 3600e3) detectBc(false);
+}
+initVentes();

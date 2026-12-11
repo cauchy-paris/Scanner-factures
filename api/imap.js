@@ -219,4 +219,27 @@ async function fetchInvoices(user, pass, { days = 30, after, before, skip = [], 
 async function labelDone(user, pass, uids, opts){ return session(user, pass, async c => { await c.selectAll(); await c.label(uids.map(Number).filter(n => n > 0)); return { ok: true }; }, opts); }
 async function test(user, pass, opts){ return session(user, pass, async c => { const box = await c.selectAll(); return { ok: true, box }; }, opts); }
 
-module.exports = { fetchInvoices, labelDone, test, parseMessage, utf7, Imap, QUERY, classify, prettyName };
+/* ---------- Bons de commande Ville de Paris (Ventes) ----------
+   Mails « BC SIGNES + ATTESTATIONS TVA » de Lydia Sentier (DASCO) et autres BC 450… : on renvoie tous les PDF joints
+   (l'appli lit le texte et ne garde que les bons de commande). Lecture seule : aucun libellé n'est posé. */
+const BC_QUERY = d => 'has:attachment filename:pdf -from:me newer_than:' + d + 'd (from:sentier OR subject:"BC SIGNES" OR subject:"bon de commande" OR subject:BC OR filename:450)';
+async function fetchBC(user, pass, { days = 30, skip = [], max = 12 } = {}, opts){
+  const d = Math.max(1, Math.min(120, days | 0));
+  return session(user, pass, async c => {
+    await c.selectAll();
+    const uids = (await c.search(BC_QUERY(d))).sort((a, b) => b - a);
+    const info = (await c.fetchSizes(uids.slice(0, 100))).filter(x => !skip.includes(x.msgid));
+    const messages = []; let total = 0;
+    for (const m of info) {
+      if (messages.length >= max || total + m.size > 30 * 1024 * 1024) break;
+      if (m.size > 25 * 1024 * 1024) continue;
+      const p = parseMessage(await c.fetchRaw(m.uid)); total += m.size;
+      const files = p.attachments.map(a => ({ ...a, name: prettyName(a.name), type: kindOf(a) })).filter(a => a.type === "application/pdf")
+        .map(a => ({ name: a.name, size: a.data.length, hash: require("crypto").createHash("sha256").update(a.data).digest("hex").slice(0, 24), data: a.data.toString("base64") }));
+      messages.push({ uid: m.uid, msgid: m.msgid, subject: decodeWords(p.headers.subject || ""), from: decodeWords(p.headers.from || ""), date: p.headers.date || "", attachments: files });
+    }
+    return { messages, more: info.length > messages.length, found: info.length };
+  }, opts);
+}
+
+module.exports = { fetchInvoices, labelDone, test, parseMessage, utf7, Imap, QUERY, classify, prettyName, fetchBC, BC_QUERY };

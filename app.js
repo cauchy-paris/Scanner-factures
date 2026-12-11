@@ -135,7 +135,7 @@ function errText(e){
 
 /* ---------- Onglets : Photos et fichiers (par défaut), Factures Qonto, OneDrive, Gmail ---------- */
 function setTab(t, save){
-  t = ["qonto", "onedrive", "gmail"].includes(t) ? t : "photos";
+  t = ["qonto", "onedrive", "gmail", "ventes"].includes(t) ? t : "photos";
   document.body.dataset.tab = t;
   for (const b of document.querySelectorAll("#tabs [role=tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === t));
   if (save) store.set("scanner.tab.v2", t);
@@ -162,6 +162,7 @@ async function boot(){
       refreshTracking();
       refreshInbox();
       autoQueue();
+      if (typeof ventesBoot === "function") ventesBoot();
     } catch(e) { showBanner(errText(e), true); }
   }
   render();
@@ -1063,7 +1064,7 @@ function motifLine(text){ const d = document.createElement("div"); d.className =
 function chip(text, cls, title){ const s = document.createElement("span"); s.className = "pill " + (cls || ""); s.textContent = text; if (title) s.title = title; return s; }
 function renderTracking(){
   const box = $("track"); if (!box) return;
-  for (const id of ["track", "odBox", "mailBox"]) $(id).hidden = !auth.signedIn;
+  for (const id of ["track", "odBox", "mailBox", "ventesBox"]) if ($(id)) $(id).hidden = !auth.signedIn;
   $("trackRefresh").disabled = $("mailRefresh").disabled = trackState.loading;
   const info = trackState.loading ? "Mise à jour…" : trackState.err ? trackState.err
     : trackState.at ? "Mis à jour à " + new Date(trackState.at).toLocaleTimeString("fr-FR", {hour: "2-digit", minute: "2-digit"}) : "";
