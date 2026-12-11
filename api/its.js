@@ -47,11 +47,17 @@ function formFields(html){
   }
   return fields;
 }
+// Le navigateur normalise un datetime-local « AAAA-MM-JJ HH:MM[:SS] » en « AAAA-MM-JJTHH:MM » (secondes à 0 retirées)
+function normDateTime(v){
+  const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::(\d{2}))?/.exec(String(v || "").trim());
+  if (!m) return "";
+  return m[1] + "T" + m[2] + (m[3] && m[3] !== "00" ? ":" + m[3] : "");
+}
 function serializeArray(fields){
   const out = [];
   for (const f of fields) {
     if (!f.name || f.disabled) continue;
-    if (f.kind === "input") { if (/^(submit|button|image|reset|file)$/.test(f.type)) continue; if (/^(checkbox|radio)$/.test(f.type) && !f.checked) continue; out.push([f.name, f.value]); }
+    if (f.kind === "input") { if (/^(submit|button|image|reset|file)$/.test(f.type)) continue; if (/^(checkbox|radio)$/.test(f.type) && !f.checked) continue; out.push([f.name, f.type === "datetime-local" ? normDateTime(f.value) : f.value]); }
     else if (f.kind === "textarea") out.push([f.name, f.value]);
     else if (f.kind === "select") {
       const opts = f.options.filter(o => o.selected);
