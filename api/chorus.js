@@ -176,7 +176,7 @@ async function deposer(b){
     fournisseur: Object.assign({ idStructureFournisseur: c.fournisseur.id }, c.coord ? { idCoordonneesBancairesFournisseur: c.coord.idCoordonneeBancaire } : {}),
     identification: { dateFacture: date, numeroFactureSaisi: numero },
     ligneTva: [{ ligneTvaTauxManuel: rate, ligneTvaMontantBaseHtParTaux: ht, ligneTvaMontantTvaParTaux: tva }],
-    montantsTotaux: { montantHtTotal: ht, montantTVA: tva, montantTtcAvantRemise: ttc, montantTtcTotal: ttc, montantAPayer: ttc },
+    montantsTotaux: { montantHtTotal: ht, montantTVA: tva, montantTtcTotal: ttc, montantAPayer: ttc },
     pieceJointePrincipale: { pieceJointePrincipaleDesignation: facName, fichierPieceJointePrincipale: "" },
     pieceJointeComplementaire: [{ pieceJointeComplementaireDesignation: "BC " + bcNum, pieceJointeComplementaireType: c.typeBC, pieceJointeComplementaireId: 0 }],
     references: { deviseFactureTravaux: "EUR", modePaiement: DEFAULTS.modePaiement, typeTva: b.typeTva || DEFAULTS.typeTva,
