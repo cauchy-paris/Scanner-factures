@@ -265,6 +265,9 @@ async function facturerUn(e){
   const step = t => { bcProgress.unshift(e.bc + " : " + t); renderVentes(); };
   const devis = its.devis[e.devisRef] || {};
   if (!(e.facture && e.facture.numero) && (e.illisible || e.devisMultiples || !e.devisRef)) throw new Error("ce BC ne peut pas être facturé automatiquement (" + bcCompare(e).text + ")");
+  // 0. le dossier « Facture/A envoyer » doit être visible dans OneDrive avant de créer quoi que ce soit dans ITS
+  try { await factRoot("A envoyer"); }
+  catch(x) { throw new Error(x.status === 404 ? "dossier « " + FACT_ROOT + "/A envoyer » introuvable dans OneDrive (synchronisation du PC ?) : rien n'a été créé" : "OneDrive : " + errText(x)); }
   // 1. facture ITS
   setBc(e.bc, { statut: "en_cours", motif: "" });
   const r = itsServeur() ? await facturerServeur(e, step) : await itsAsk({ kind: "facturer", bc: e.bc, devisRef: e.devisRef, devisId: devis.id }, "its-facture", 180000);
@@ -372,8 +375,9 @@ function renderVentes(){
   const todo = L.filter(e => ["nouveau", "erreur", "en_cours"].includes(e.statut || "nouveau")).sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const aDeposer = L.filter(e => e.statut === "facture_its");
   const done = L.filter(e => ["depose", "range"].includes(e.statut)).sort((a, b) => String(b.maj).localeCompare(String(a.maj))).slice(0, 25);
-  $("bcCount").textContent = bcLedger === null ? "…" : todo.length ? todo.length + " BC à facturer · " + eur(todo.reduce((s, e) => s + (e.ttc || 0), 0)) + " TTC" : "Aucun BC à facturer";
-  const tv = $("tabVentesBadge"); if (tv) { tv.textContent = todo.length || ""; tv.hidden = !todo.length; }
+  // tant qu'ITS n'a pas été lu, un BC reçu n'est pas forcément à facturer (il peut l'être déjà) : on dit « à vérifier »
+  $("bcCount").textContent = bcLedger === null ? "…" : !todo.length ? "Aucun BC à facturer" : its.lu ? todo.length + " BC à facturer · " + eur(todo.reduce((s, e) => s + (e.ttc || 0), 0)) + " TTC" : todo.length + " BC reçu" + (todo.length > 1 ? "s" : "") + ", à comparer à ITS (relier ITS dans ⚙ Configuration)";
+  const tv = $("tabVentesBadge"); if (tv) { tv.textContent = its.lu && todo.length || ""; tv.hidden = !(its.lu && todo.length); }
   const lu = its.lu ? " · devis lus à " + new Date(its.lu).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "";
   $("itsState").textContent = itsServeur() ? "ITS relié par le serveur" + lu : its.ready ? "ITS connecté (assistant)" + lu : its.win && !its.win.closed ? "ITS ouvert : cliquez sur le favori « Assistant ITS » dans l'onglet ITS" : itsCfg === undefined ? "ITS…" : "ITS non relié : ⚙ Configuration";
   $("itsState").className = "pill " + (itsOk() ? "ok" : its.win ? "warn" : "");
@@ -441,6 +445,7 @@ function initVentes(){
 async function ventesBoot(){
   if (!CFG.automationFolderId) return;
   try { await loadBcLedger(); renderVentes(); } catch(e) { $("bcMsg").textContent = "Registre des BC illisible : " + (e.message || e); return; }
+  verifierChorus().then(renderVentes).catch(() => {});   // lecture seule : factures ITS déjà déposées sur Chorus
   try { await loadItsCfg(true); renderVentes(); if (itsServeur()) itsAnalyse(); } catch(e) { bcProgress.unshift("Configuration ITS illisible : " + (e.message || e)); renderVentes(); }
   if (Date.now() - store.get("scanner.bc.last", 0) > 2 * 3600e3) detectBc(false);
 }
