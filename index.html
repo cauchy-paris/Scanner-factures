@@ -213,6 +213,10 @@ body:not([data-group="achats"]) .tab-achats,body:not([data-tab="afaire"]) .tab-a
 .todo .n.zero{background:var(--sunken);color:var(--muted)}
 .todo .t{flex:1;min-width:0}.todo .t b{display:block}.todo .t small{color:var(--muted)}
 .todo .go{color:var(--muted);font-size:14px;white-space:nowrap}
+.regbar{display:grid;grid-template-columns:1fr auto auto;gap:6px;margin:6px 0}.regbar input,.regbar select{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:inherit;min-width:0}
+@media (max-width:600px){.regbar{grid-template-columns:1fr 1fr}.regbar input{grid-column:1/-1}}
+.reglist{display:flex;flex-direction:column;gap:4px}.reg{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.reg b{font-variant-numeric:tabular-nums}.reg .mt{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}.reg .sub{grid-column:1/-1;color:var(--muted);font-size:13px}.reg a{font-size:13px}
 .srcs{display:flex;flex-wrap:wrap;gap:6px 14px}.srcs label{display:inline-flex;gap:6px;align-items:center}
 .quick{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 body[data-tab] .btn.primary{color:var(--tab-fg)}
@@ -422,6 +426,17 @@ body:not([data-tab="onedrive"]) .tab-onedrive,body:not([data-tab="gmail"]) .tab-
     <div class="hint">Le certificat de dépôt ne s'obtient que sur le site Chorus Pro.</div>
     <div class="tlist" id="bcDone"></div>
     <button class="btn ghost small" id="bcShowIgnored" type="button" hidden>Réafficher les BC ignorés</button>
+    <div class="qhead"><div class="label" id="regTitle">Registre des bons de commande et factures</div><span class="hint" id="regCount"></span></div>
+    <div class="regbar" role="group" aria-labelledby="regTitle">
+      <input id="regQ" type="search" placeholder="N° de BC, n° de facture, devis, école, montant…" aria-label="Rechercher un BC ou une facture">
+      <select id="regSt" aria-label="Statut">
+        <option value="">Tous les statuts</option><option value="afacturer">À facturer</option><option value="facture">Facturés, dépôt à faire</option><option value="depose">Déposés sur Chorus</option><option value="ignore">Ignorés</option>
+      </select>
+      <select id="regSort" aria-label="Trier par">
+        <option value="date-">Date (récent d'abord)</option><option value="date+">Date (ancien d'abord)</option><option value="mt-">Montant (plus grand)</option><option value="mt+">Montant (plus petit)</option><option value="bc">N° de BC</option><option value="fac">N° de facture</option>
+      </select>
+    </div>
+    <div class="reglist" id="regList"></div>
   </section>
 
   <div class="actions tab-photos">
