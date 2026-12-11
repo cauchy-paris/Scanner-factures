@@ -97,6 +97,28 @@ function orderRows(html){
   }
   return rows.map(r => { const o = {}; for (const k of ["title_row", "designation", "qte", "pvht", "remise", "tva", "calc_ht", "calc_tva", "calc_ttc"]) if (k in r._) o[k] = r._[k]; if (r.article) o.article = r.article; return o; });
 }
+// Recalcul fait par la fenêtre ITS à l'ouverture (calc_sous_totaux sur chaque ligne, puis calc_totaux)
+const r2 = x => Math.round((x + Number.EPSILON) * 100) / 100;
+const pf = v => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
+function recalc(pairs, rows){
+  const calc = rows.filter(r => "calc_ht" in r);
+  for (const r of calc) {
+    const qte = pf(r.qte), pvht = pf(r.pvht), remise = pf(r.remise), tva = pf(r.tva);
+    const ht = r2((qte * pvht) - ((qte * pvht) * remise / 100)), tv = r2(ht * tva / 100), ttc = r2(ht + tv);
+    r.calc_ht = String(ht); r.calc_tva = String(tv); r.calc_ttc = String(ttc);
+  }
+  for (const k of ["calc_ht", "calc_tva", "calc_ttc"]) { let i = 0; for (const p of pairs) if (p[0] === "facture_detail[" + k + "][]") { if (i < calc.length) p[1] = calc[i][k]; i++; } if (i !== calc.length) throw new Error("ITS : lignes de facture inattendues (" + i + " / " + calc.length + ")"); }
+  const sum = k => r2(calc.reduce((s, r) => s + (r[k] !== "" ? parseFloat(r[k]) : 0), 0));
+  const tht = sum("calc_ht"), ttva = sum("calc_tva"), tttc = sum("calc_ttc");
+  const get = n => (pairs.find(p => p[0] === n) || [])[1];
+  const ret = pf(get("retenue_garantie") || 0);
+  const retM = r2(tttc * (ret / 100));
+  let reste = r2(tttc - retM);
+  reste -= pairs.filter(p => p[0] === "deduction_montant[]" && p[1] !== "").reduce((s, p) => s + parseFloat(p[1]), 0);
+  reste = r2(reste);
+  for (const [n, v] of [["total_ht", tht], ["total_tva", ttva], ["total_ttc", tttc], ["retenue_garantie_montant", retM], ["montant_a_regle", reste]]) for (const p of pairs) if (p[0] === n) p[1] = String(v);
+  return { ht: tht, tva: ttva, ttc: tttc };
+}
 const txt = h => decode(String(h == null ? "" : h).replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
 const num = v => { const n = parseFloat(String(v || "").replace(/[\s\u00a0€]/g, "").replace(",", ".")); return isFinite(n) ? n : null; };
 const frDate = s => { const m = /(\d{2})\/(\d{2})\/(\d{4})/.exec(s || ""); return m ? m[3] + "-" + m[2] + "-" + m[1] : ""; };
@@ -190,7 +212,8 @@ class Its {
     if (String((pairs.find(p => p[0] === "devis_id") || [])[1]) !== String(devisId)) throw new Error("fenêtre « Créer facture » d'ITS inattendue pour le devis " + devisId);
     if (!pairs.some(p => p[0] === "bon_commande")) throw new Error("champ « Bon de commande » absent de la fenêtre ITS");
     setField(pairs, "bon_commande", bc);
-    return { body: param(pairs) + "&" + param([["order", JSON.stringify(orderRows(html))]]), pairs, html };
+    const rows = orderRows(html), totaux = recalc(pairs, rows);
+    return { body: param(pairs) + "&" + param([["order", JSON.stringify(rows)]]), pairs, html, totaux };
   }
   async creerFacture(devisId, bc){
     const { body } = await this.factureBody(devisId, bc);
@@ -236,4 +259,4 @@ async function facturer(s, bc, devisRef, { verifier } = {}){
 const sessions = new Map();
 function session(email, mdp){ const k = email + "\n" + mdp; if (!sessions.has(k)) sessions.set(k, new Its(email, mdp)); return sessions.get(k); }
 
-module.exports = { Its, session, analyse, facturer, formFields, serializeArray, orderRows, param, tokenize, jqData };
+module.exports = { Its, session, analyse, facturer, formFields, serializeArray, orderRows, recalc, param, tokenize, jqData };
