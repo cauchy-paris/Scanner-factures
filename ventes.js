@@ -2,7 +2,8 @@
 /* ---------- Ventes : bons de commande Ville de Paris → facture ITS → dépôt Chorus → rangement ----------
    1. Détection : le relais lit les mails Gmail (BC de Lydia Sentier…) et l'appli lit Outlook (si autorisé) ; chaque PDF est lu,
       seuls les bons de commande sont gardés (n° 450…, montants, devis D-AAAA-NNN). Le BC est copié dans _Automatisation/Bons de commande.
-   2. Comparaison : l'Assistant ITS (favori, dans un onglet ITS ouvert par l'appli) lit les devis et factures d'ITS.
+   2. Comparaison : le relais lit les devis et factures d'ITS avec l'identifiant ITS enregistré dans ⚙ Configuration (chiffré,
+      comme Gmail : aucun PC allumé nécessaire). Secours : l'Assistant ITS (favori, dans un onglet ITS ouvert par l'appli).
    3. Sur clic « Facturer et déposer » (validation des montants par l'utilisateur) : l'assistant crée la facture dans ITS,
       l'appli range facture + devis + BC dans Facture/A envoyer/<n° - objet>, dépose sur Chorus par le relais (/chorus/deposer, inchangé),
       puis déplace le dossier dans « En attente de paiement ».
@@ -18,6 +19,17 @@ const BOOKMARKLET = "javascript:(function(){var s=document.createElement('script
 let bcLedger = null, bcBusy = false, its = { win: null, ready: false, devis: {}, factures: {}, lu: 0 }, outlookState = "";
 const bcProgress = [];
 const pending = {};   // réponses attendues de l'assistant ITS, par id
+const ITS_CFG = "its_config.json";
+let itsCfg = undefined;   // { email, blob, configure_le } quand le relais pilote ITS lui-même
+const itsServeur = () => !!(itsCfg && itsCfg.blob);
+const itsOk = () => itsServeur() || its.ready;
+async function loadItsCfg(force){
+  if (itsCfg !== undefined && !force) return itsCfg;
+  if (!CFG.automationFolderId) return null;
+  const c = await autoFile(ITS_CFG);
+  itsCfg = c && c.blob && c.email ? c : null; renderItsCfg(); return itsCfg;
+}
+const b64Buf = b64 => { const t = atob(b64), u = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); return u.buffer; };
 
 /* ---------- Registre ---------- */
 function emptyLedger(){ return { version: 1, bc: {}, mails: {} }; }
@@ -161,7 +173,7 @@ async function detectBc(manual){
     await saveBcLedger();
     store.set("scanner.bc.last", Date.now());
     msg((added.length ? added.length + " nouveau" + (added.length > 1 ? "x" : "") + " BC trouvé" + (added.length > 1 ? "s" : "") + " (" + added.join(", ") + "). " : "Aucun nouveau BC. ") + [g.note, o.note].filter(Boolean).join(" · "));
-    if (its.ready) itsAnalyse();
+    if (itsOk()) itsAnalyse();
   } catch(e) { msg("Recherche des BC impossible : " + (e.status ? errText(e) : (e.message || e))); }
   finally { bcBusy = false; renderVentes(); }
 }
@@ -180,16 +192,16 @@ window.addEventListener("message", ev => {
   if (ev.origin !== ITS_ORIGIN || !ev.data || ev.data.from !== "its-assistant") return;
   const m = ev.data;
   its.win = ev.source;
-  if (m.kind === "its-ready") { if (!its.ready) { its.ready = true; itsSend({ kind: "hello" }); itsAnalyse(); } renderVentes(); return; }
+  if (m.kind === "its-ready") { if (!its.ready) { its.ready = true; itsSend({ kind: "hello" }); if (!itsServeur()) itsAnalyse(); } renderVentes(); return; }
   if (m.kind === "its-progress") { bcProgress.unshift(m.bc + " : " + m.step); renderVentes(); return; }
   const p = pending[m.id]; if (!p) return;
   if (m.kind === "its-error") { delete pending[m.id]; p.ok({ error: m.error }); return; }
   if (m.kind === p.kind) { delete pending[m.id]; p.ok(m); }
 });
 async function itsAnalyse(){
-  if (!its.ready || !bcLedger) return;
+  if (!itsOk() || !bcLedger) return;
   try {
-    const r = await itsAsk({ kind: "analyse", devis: [] }, "its-analyse-result", 90000);
+    const r = itsServeur() ? await gmailCall("/its/analyse", { blob: itsCfg.blob }) : await itsAsk({ kind: "analyse", devis: [] }, "its-analyse-result", 90000);
     if (r.error) throw new Error(r.error);
     its.devis = r.devis || {}; its.factures = r.facturesParBC || {}; its.lu = Date.now();
     // BC déjà facturés dans ITS (avant l'appli, ou à la main) : on le note, sans rien déposer
@@ -255,7 +267,7 @@ async function facturerUn(e){
   if (!(e.facture && e.facture.numero) && (e.illisible || e.devisMultiples || !e.devisRef)) throw new Error("ce BC ne peut pas être facturé automatiquement (" + bcCompare(e).text + ")");
   // 1. facture ITS
   setBc(e.bc, { statut: "en_cours", motif: "" });
-  const r = await itsAsk({ kind: "facturer", bc: e.bc, devisRef: e.devisRef, devisId: devis.id }, "its-facture", 180000);
+  const r = itsServeur() ? await facturerServeur(e, step) : await itsAsk({ kind: "facturer", bc: e.bc, devisRef: e.devisRef, devisId: devis.id }, "its-facture", 180000);
   if (!r.ok) throw new Error("ITS : " + r.error);
   const fac = { numero: r.numero, date: r.date, ht: r.ht, tva: r.tva, ttc: r.ttc, objet: r.objet || devis.objet || e.designation || "" };
   setBc(e.bc, { statut: "facture_its", facture: fac, devisRef: r.devisRef || e.devisRef });
@@ -294,10 +306,26 @@ async function facturerUn(e){
   } catch(x) { setBc(e.bc, { motif: "déposée, mais dossier laissé dans A envoyer (" + (x.status === 409 ? "un dossier du même nom existe déjà" : errText(x)) + ")" }); step("dossier laissé dans A envoyer"); }
   await saveBcLedger();
 }
+// Voie serveur : contrôle à blanc (formulaires ITS lus, rien d'enregistré), puis création ; PDF reçus en base64
+async function facturerServeur(e, step){
+  const deja = e.facture && e.facture.numero;
+  if (!deja) {
+    const v = await gmailCall("/its/facturer", { blob: itsCfg.blob, bc: e.bc, devisRef: e.devisRef, verifier: true });
+    if (v.verifier) {
+      if (String(v.bonCommande || "") !== String(e.bc)) throw new Error("contrôle à blanc : le n° de BC n'a pas pu être rempli dans ITS, rien n'a été créé");
+      const tt = parseFloat(String(v.totalTtc || "").replace(/\s/g, "").replace(",", "."));
+      if (isFinite(tt) && e.ttc && Math.abs(tt - e.ttc) > 0.02) throw new Error("contrôle à blanc : la facture ITS ferait " + eur(tt) + " TTC pour un BC de " + eur(e.ttc) + ", rien n'a été créé");
+      step("contrôle à blanc ITS bon (" + v.lignes + " ligne" + (v.lignes > 1 ? "s" : "") + (isFinite(tt) ? ", " + eur(tt) + " TTC" : "") + ")");
+    }
+  }
+  const r = await gmailCall("/its/facturer", { blob: itsCfg.blob, bc: e.bc, devisRef: e.devisRef });
+  for (const t of r.etapes || []) step(t);
+  return Object.assign(r, { facturePdf: b64Buf(r.facturePdf), devisPdf: r.devisPdf ? b64Buf(r.devisPdf) : null });
+}
 async function facturerSelection(){
   const sel = [...document.querySelectorAll("#bcList input[data-bc]:checked")].map(i => bcLedger.bc[i.dataset.bc]).filter(Boolean);
   if (!sel.length || bcBusy) return;
-  if (!its.ready) { alert("Ouvrez d'abord ITS avec le bouton « Ouvrir ITS », puis cliquez sur le favori « Assistant ITS » dans l'onglet ITS."); return; }
+  if (!itsOk()) { alert("ITS n'est pas relié : enregistrez votre identifiant ITS dans ⚙ Configuration (ou, en secours, « Ouvrir ITS » puis le favori « Assistant ITS »)."); return; }
   const total = sel.reduce((s, e) => s + (e.ttc || 0), 0);
   if (!confirm("Créer " + sel.length + " facture" + (sel.length > 1 ? "s" : "") + " dans ITS et les déposer sur Chorus Pro ?\n\n" +
     sel.map(e => "BC " + e.bc + " · " + e.devisRef + " · " + eur(e.ttc)).join("\n") + "\n\nTotal TTC : " + eur(total))) return;
@@ -315,7 +343,7 @@ async function facturerSelection(){
 }
 // Facture déjà faite dans ITS mais pas encore déposée : dépôt seul (même contrôle, même relais)
 async function deposerSeul(e){
-  if (!its.ready) { alert("Ouvrez d'abord ITS (bouton « Ouvrir ITS » puis favori « Assistant ITS »)."); return; }
+  if (!itsOk()) { alert("ITS n'est pas relié : enregistrez votre identifiant ITS dans ⚙ Configuration (ou, en secours, « Ouvrir ITS » puis le favori « Assistant ITS »)."); return; }
   if (!confirm("Déposer sur Chorus la facture " + (e.facture && e.facture.numero) + " du BC " + e.bc + " (" + eur(e.ttc) + ") ?\n\nLe relais vérifie d'abord qu'elle n'y est pas déjà.")) return;
   bcBusy = true; renderVentes();
   try { await facturerUn(e); } catch(x) { bcProgress.unshift(e.bc + " : " + (x.message || x)); setBc(e.bc, { motif: x.message || String(x) }); await saveBcLedger().catch(() => {}); }
@@ -328,7 +356,8 @@ function bcCompare(e){
   if (e.illisible) return { cls: "err", text: "BC scanné : montants et devis à lire sur le PDF, facture à faire dans ITS", ok: false };
   if (e.devisMultiples) return { cls: "err", text: "BC à plusieurs devis (" + e.devisMultiples.join(", ") + ") : facture à faire dans ITS", ok: false };
   if (!e.devisRef) return { cls: "err", text: "Aucun devis cité sur le BC", ok: false };
-  if (!its.ready) return { cls: "", text: "Ouvrez ITS pour comparer au devis", ok: false };
+  if (!itsOk()) return { cls: "", text: "Reliez ITS (⚙ Configuration) pour comparer au devis", ok: false };
+  if (!its.lu) return { cls: "", text: "Lecture d'ITS en cours…", ok: false };
   if (!d) return { cls: "err", text: "Devis " + e.devisRef + " introuvable dans ITS", ok: false };
   if (/factur/i.test(d.etat) && !(its.factures[e.bc] || []).length) return { cls: "err", text: "Devis déjà « Facturé » sans ce BC : à vérifier dans ITS", ok: false };
   const diff = Math.round(((d.ttc || 0) - (e.ttc || 0)) * 100) / 100;
@@ -345,8 +374,10 @@ function renderVentes(){
   const done = L.filter(e => ["depose", "range"].includes(e.statut)).sort((a, b) => String(b.maj).localeCompare(String(a.maj))).slice(0, 25);
   $("bcCount").textContent = bcLedger === null ? "…" : todo.length ? todo.length + " BC à facturer · " + eur(todo.reduce((s, e) => s + (e.ttc || 0), 0)) + " TTC" : "Aucun BC à facturer";
   const tv = $("tabVentesBadge"); if (tv) { tv.textContent = todo.length || ""; tv.hidden = !todo.length; }
-  $("itsState").textContent = its.ready ? "ITS connecté" + (its.lu ? " · devis lus à " + new Date(its.lu).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "") : its.win && !its.win.closed ? "ITS ouvert : cliquez sur le favori « Assistant ITS » dans l'onglet ITS" : "ITS non connecté";
-  $("itsState").className = "pill " + (its.ready ? "ok" : its.win ? "warn" : "");
+  const lu = its.lu ? " · devis lus à " + new Date(its.lu).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "";
+  $("itsState").textContent = itsServeur() ? "ITS relié par le serveur" + lu : its.ready ? "ITS connecté (assistant)" + lu : its.win && !its.win.closed ? "ITS ouvert : cliquez sur le favori « Assistant ITS » dans l'onglet ITS" : itsCfg === undefined ? "ITS…" : "ITS non relié : ⚙ Configuration";
+  $("itsState").className = "pill " + (itsOk() ? "ok" : its.win ? "warn" : "");
+  $("itsBackup").hidden = itsServeur();
   $("bcOutlook").hidden = outlookState !== "consent";
   $("bcScan").disabled = bcBusy;
   box.textContent = "";
@@ -392,7 +423,7 @@ function renderVentes(){
 function updateGo(){
   const n = document.querySelectorAll("#bcList input[data-bc]:checked").length;
   const b = $("bcGo"); if (!b) return;
-  b.disabled = !n || bcBusy || !its.ready;
+  b.disabled = !n || bcBusy || !itsOk();
   b.textContent = bcBusy ? "Traitement en cours…" : "Facturer et déposer sur Chorus" + (n ? " (" + n + ")" : "");
 }
 function initVentes(){
@@ -410,6 +441,43 @@ function initVentes(){
 async function ventesBoot(){
   if (!CFG.automationFolderId) return;
   try { await loadBcLedger(); renderVentes(); } catch(e) { $("bcMsg").textContent = "Registre des BC illisible : " + (e.message || e); return; }
+  try { await loadItsCfg(true); renderVentes(); if (itsServeur()) itsAnalyse(); } catch(e) { bcProgress.unshift("Configuration ITS illisible : " + (e.message || e)); renderVentes(); }
   if (Date.now() - store.get("scanner.bc.last", 0) > 2 * 3600e3) detectBc(false);
 }
+
+/* ---------- ⚙ Configuration : identifiant ITS (chiffré par le relais, jamais en clair) ---------- */
+function renderItsCfg(){
+  const c = itsCfg, el = $("itsCfgState"); if (!el) return;
+  el.textContent = c ? c.email + (c.configure_le ? " (réglé le " + new Date(c.configure_le).toLocaleDateString("fr-FR") + ")" : "") : itsCfg === undefined ? "…" : "Non configuré";
+}
+function itsCfgBusy(on, text, err){ for (const id of ["itsCfgSave", "itsCfgTest", "itsCfgDel"]) $(id).disabled = on; const m = $("itsCfgMsg"); m.className = err ? "msg" : "hint"; if (text !== undefined) m.textContent = text; }
+function initItsCfg(){
+  if (!$("itsCfgSave")) return;
+  $("cfgBtn").addEventListener("click", () => { $("itsCfgMsg").textContent = ""; $("itsCfgPass").value = ""; loadItsCfg(true).then(c => { if (c && !$("itsCfgEmail").value) $("itsCfgEmail").value = c.email; }).catch(e => { $("itsCfgState").textContent = "Lecture impossible : " + (e.message || e); }); });
+  $("cfgClose").addEventListener("click", () => { $("itsCfgPass").value = ""; });
+  $("itsCfgSave").onclick = async () => {
+    const email = $("itsCfgEmail").value.trim(), password = $("itsCfgPass").value;
+    if (!email || !password) return itsCfgBusy(false, "Indiquez l'identifiant ITS (e-mail) et le mot de passe.", true);
+    itsCfgBusy(true, "Connexion à ITS… (jusqu'à 1 minute si le service était en veille)");
+    try {
+      const r = await gmailCall("/its/config", { email, password });
+      await saveAutoFile(ITS_CFG, { email: r.email, blob: r.blob, configure_le: new Date().toISOString(), par: auth.user ? (auth.user.mail || auth.user.name || "") : "" });
+      $("itsCfgPass").value = ""; await loadItsCfg(true);
+      itsCfgBusy(false, "Connexion réussie : " + r.nbDevis + " devis et " + r.nbFactures + " factures lus. L'onglet Ventes passe maintenant par le serveur, sans onglet ITS ni PC allumé.");
+      renderVentes(); itsAnalyse();
+    } catch(e) { itsCfgBusy(false, e.code === "signed_out" ? "Reconnectez-vous à Microsoft." : (e.message || String(e)), true); }
+  };
+  $("itsCfgTest").onclick = async () => {
+    itsCfgBusy(true, "Lecture d'ITS…");
+    try { const c = await loadItsCfg(true); if (!c) throw new Error("Aucun identifiant ITS enregistré."); const r = await gmailCall("/its/analyse", { blob: c.blob }); itsCfgBusy(false, "ITS lu : " + r.nbDevis + " devis, " + r.nbFactures + " factures."); }
+    catch(e) { itsCfgBusy(false, e.message || String(e), true); }
+  };
+  $("itsCfgDel").onclick = async () => {
+    if (!confirm("Supprimer l'identifiant ITS enregistré ?\n\nL'onglet Ventes repassera par l'Assistant ITS (onglet ITS ouvert dans le navigateur).")) return;
+    itsCfgBusy(true, "Suppression…");
+    try { await saveAutoFile(ITS_CFG, { email: "", blob: "", supprime_le: new Date().toISOString() }); itsCfg = null; renderItsCfg(); renderVentes(); itsCfgBusy(false, "Identifiant supprimé."); }
+    catch(e) { itsCfgBusy(false, e.message || String(e), true); }
+  };
+}
 initVentes();
+initItsCfg();
