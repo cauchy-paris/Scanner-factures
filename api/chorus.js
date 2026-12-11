@@ -61,7 +61,7 @@ async function context(){
   if (ctx && Date.now() < ctxExp) return ctx;
   const four = await call("cpro/transverses/v1/recuperer/structures/actives/fournisseur", {});
   const list = four.listeStructures || [];
-  const me = list.find(s => s.identifiantStructure === DEFAULTS.siretFournisseur) || list[0];
+  const me = list.find(s => (s.identifiantStructure || s.identifiant) === DEFAULTS.siretFournisseur) || list[0];
   if (!me) throw fail("Le compte technique n'est rattaché à aucune structure fournisseur dans Chorus Pro.");
   const banc = await call("cpro/transverses/v1/recuperer/coordbanc/valides", { idStructure: me.idStructureCPP }).catch(e => ({ erreur: e.message }));
   const coords = banc.listeCoordonneeBancaire || [];
@@ -70,7 +70,7 @@ async function context(){
   const pj = await call("cpro/transverses/v1/recuperer/typespj", { codeLangue: "fr" }).catch(() => ({}));
   const types = pj.listeTypePieceJointe || [];
   const bcType = types.find(t => /bon.*commande/i.test(t.libelleTypePieceJointe || "")) || types.find(t => /COMMANDE/i.test(t.codeTypePieceJointe || ""));
-  ctx = { fournisseur: { id: me.idStructureCPP, siret: me.identifiantStructure, nom: me.designationStructure || me.raisonSociale || "" },
+  ctx = { fournisseur: { id: me.idStructureCPP, siret: me.identifiantStructure || me.identifiant || "", nom: me.designationStructure || me.raisonSociale || "" },
     coordonnees: coords.map(c => ({ id: c.idCoordonneeBancaire, nom: c.nomCoordonneeBancaire })), coord, coordErreur: banc.erreur || "",
     typeBC: bcType ? bcType.codeTypePieceJointe : "", typesPJ: types.map(t => t.codeTypePieceJointe + " = " + t.libelleTypePieceJointe) };
   ctxExp = Date.now() + 3600000;
@@ -79,7 +79,7 @@ async function context(){
 
 // Recherche des factures déjà déposées sous ce numéro (anti-doublon)
 async function dejaDeposee(numero){
-  const j = await call("cpro/factures/v1/rechercher/fournisseur", { numeroFacture: numero, roleUtilisateur: "FOURNISSEUR", parametresRecherche: { nbResultatsParPage: 10, pageResultatDemandee: 1 } });
+  const j = await call("cpro/factures/v1/rechercher/fournisseur", { numeroFacture: numero });
   return (j.listeFactures || []).filter(f => String(f.numeroFacture || "").trim().toUpperCase() === numero.toUpperCase())
     .map(f => ({ id: f.idFacture, numero: f.numeroFacture, statut: f.statut || f.statutFacture || "", dateDepot: f.dateDepot || "" }));
 }
@@ -93,7 +93,7 @@ async function test(){
   // contrôle de la recherche anti-doublon sur une facture déjà déposée à la main (F-2026-252, 11/12/2026)
   const recherche = await dejaDeposee("F-2026-252").catch(e => ({ erreur: e.message }));
   return { rechercheF2026_252: recherche, ok: true, environnement: SANDBOX ? "bac à sable" : "production", fournisseur: c.fournisseur, coordonneesBancaires: c.coordonnees,
-    coordonneesChoisies: c.coord ? c.coord.idCoordonneeBancaire : (c.coordonnees.length > 1 ? "plusieurs : définir CHORUS_COORD_BANC_ID" : "aucune"),
+    coordonneesChoisies: c.coord ? c.coord.idCoordonneeBancaire : (c.coordonnees.length > 1 ? "plusieurs : définir CHORUS_COORD_BANC_ID" : "aucune (champ omis au dépôt)"),
     coordErreur: c.coordErreur || undefined, typePieceJointeBC: c.typeBC || "introuvable", typesPJ: c.typesPJ,
     destinataire: d ? { siret: d.identifiantStructure, nom: d.designationStructure, id: d.idStructureCPP } : { erreur: dest.erreur || "Ville de Paris introuvable" } };
 }
@@ -134,7 +134,8 @@ async function deposer(b){
   const rate = Math.round(tva / ht * 1000) / 10; // 20, 10, 5.5…
 
   const c = await context();
-  if (!c.coord) throw fail(c.coordonnees.length > 1 ? "Plusieurs coordonnées bancaires dans Chorus Pro : définir CHORUS_COORD_BANC_ID dans Render." : "Aucune coordonnée bancaire valide pour la structure dans Chorus Pro." + (c.coordErreur ? " " + c.coordErreur : ""), 409);
+  // Coordonnées bancaires : facultatives (aucune n'est enregistrée dans Chorus pour Groupe Cauchy au 11/12/2026, comme en dépôt manuel)
+  if (!c.coord && c.coordonnees.length > 1) throw fail("Plusieurs coordonnées bancaires dans Chorus Pro : définir CHORUS_COORD_BANC_ID dans Render.", 409);
   if (!c.typeBC) throw fail("Type de pièce jointe « Bon de commande » introuvable dans Chorus Pro.", 502);
 
   const deja = await dejaDeposee(numero);
@@ -147,7 +148,7 @@ async function deposer(b){
     numeroFactureSaisi: numero,
     dateFacture: date,
     destinataire: { codeDestinataire: b.siretDestinataire || DEFAULTS.siretDestinataire },
-    fournisseur: { idFournisseur: c.fournisseur.id, codeCoordonneesBancairesFournisseur: c.coord.idCoordonneeBancaire },
+    fournisseur: Object.assign({ idFournisseur: c.fournisseur.id }, c.coord ? { codeCoordonneesBancairesFournisseur: c.coord.idCoordonneeBancaire } : {}),
     cadreDeFacturation: { codeCadreFacturation: b.cadre || DEFAULTS.cadre },
     references: { deviseFacture: "EUR", typeFacture: "FACTURE", typeTva: b.typeTva || DEFAULTS.typeTva, numeroMarche: b.numeroMarche || DEFAULTS.numeroMarche,
       numeroBonCommande: bcNum, modePaiement: DEFAULTS.modePaiement },
