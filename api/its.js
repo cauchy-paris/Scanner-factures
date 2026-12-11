@@ -67,7 +67,7 @@ function setField(pairs, name, value){ let done = false; for (const p of pairs) 
 // jQuery .data() : data-xxx → clé (tirets en camelCase), valeurs converties comme jQuery
 function jqData(attrs){
   const o = {};
-  for (const [k, v] of Object.entries(attrs)) {
+  for (const [k, v] of Object.entries(attrs).reverse()) {   // jQuery parcourt les attributs à rebours
     if (!k.startsWith("data-")) continue;
     const key = k.slice(5).replace(/-([a-z])/g, (m, c) => c.toUpperCase());
     let val = v;
