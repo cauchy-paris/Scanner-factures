@@ -35,7 +35,7 @@ async function loadItsCfg(force){
 const b64Buf = b64 => { const t = atob(b64), u = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); return u.buffer; };
 
 /* ---------- Registre ---------- */
-function emptyLedger(){ return { version: 1, bc: {}, mails: {} }; }
+function emptyLedger(){ return { version: 1, bc: {}, mails: {}, chorusFac: {} }; }
 async function loadBcLedger(){ const j = await autoFile(BC_LEDGER); bcLedger = Object.assign(emptyLedger(), j || {}); return bcLedger; }
 // Fusion : relit le fichier, garde chaque BC (entrée la plus récente gagne), ne supprime jamais rien
 async function saveBcLedger(){
@@ -43,6 +43,10 @@ async function saveBcLedger(){
   for (const [k, v] of Object.entries(bcLedger.bc)) { const o = cur.bc[k]; if (!o || String(v.maj || "") >= String(o.maj || "")) cur.bc[k] = v; }
   for (const [k, v] of Object.entries(cur.bc)) if (!bcLedger.bc[k]) bcLedger.bc[k] = v;
   Object.assign(cur.mails, bcLedger.mails); bcLedger.mails = cur.mails;
+  // statuts Chorus relus : la lecture la plus récente gagne
+  cur.chorusFac = cur.chorusFac || {};
+  for (const [k, v] of Object.entries(bcLedger.chorusFac || {})) { const o = cur.chorusFac[k]; if (!o || String(v.verifieLe || "") >= String(o.verifieLe || "")) cur.chorusFac[k] = v; }
+  bcLedger.chorusFac = cur.chorusFac;
   await saveAutoFile(BC_LEDGER, cur); bcLedger = cur;
 }
 function setBc(num, patch){
@@ -464,16 +468,19 @@ const bcChoice = {};   // cases cochées ou décochées à la main (gardées qua
 function ecartFac(r){ return r.fac && r.facTtc != null && r.ttc != null ? Math.round(Math.abs(r.facTtc - r.ttc) * 100) / 100 : 0; }
 function regDot(r){
   const e = r.e, ec = ecartFac(r);
-  if (!e) return ec > 0.02 ? ["r", "Écart de " + eur(ec) + " entre BC et facture"] : ["v", "Facture ITS, déposée avant l'appli"];
+  const ci = r.fac ? chorusInfo(r) : null;
+  if (ci && ci.statut && CHORUS_ROUGE.test(ci.statut)) return ["r", "Chorus : facture " + chorusLib(ci.statut).toLowerCase()];
+  const cl = ci && ci.statut ? " (Chorus : " + chorusLib(ci.statut).toLowerCase() + ")" : "";
+  if (!e) return ec > 0.02 ? ["r", "Écart de " + eur(ec) + " entre BC et facture"] : ci && ci.trouve === false ? ["o", "Facture ITS pas trouvée sur Chorus"] : ["v", "Facture ITS déposée avant l'appli" + cl];
   const st = e.statut || "nouveau";
   if (st === "ignore") return ["g", "BC ignoré"];
   if (st === "erreur") return ["r", "Erreur : " + (e.motif || "voir le détail")];
   if (st === "nouveau" || st === "en_cours") { const c = bcCompare(e); return c.cls === "err" ? ["r", c.text] : ["o", st === "en_cours" ? "Traitement en cours" : "À facturer : " + c.text]; }
   if (ec > 0.02) return ["r", "Écart de " + eur(ec) + " entre BC et facture"];
   if (st === "facture_its") return ["o", e.motif || "Facturé dans ITS : dépôt Chorus à vérifier ou à faire"];
-  if (e.certificat === false) return ["o", "Déposé : certificat à récupérer sur Chorus"];
-  // déposé et vu sur Chorus (y compris avant l'appli) : vert ; un écart d'1 ou 2 centimes vient de l'arrondi ITS et Chorus l'a accepté
-  return ["v", "Déposé sur Chorus" + (e.chorus && e.chorus.avant ? " (avant l'appli)" : "") + ", tout va bien" + (ec >= 0.005 ? " · écart de " + eur(ec) + " avec le BC, arrondi ITS accepté par Chorus" : "")];
+  if (ci && ci.trouve === false) return ["o", "Déposée d'après le registre, mais pas trouvée sur Chorus à la dernière lecture"];
+  // déposé et accepté par Chorus (y compris avant l'appli) : vert, certificat inutile ; un écart d'1 ou 2 centimes vient de l'arrondi ITS et Chorus l'a accepté
+  return ["v", "Déposé sur Chorus" + (e.chorus && e.chorus.avant ? " avant l'appli" : "") + cl + ", tout va bien" + (ec >= 0.005 ? " · écart de " + eur(ec) + " avec le BC, arrondi ITS accepté par Chorus" : "")];
 }
 function regBody(r, dot){
   const e = r.e, out = [];
@@ -487,7 +494,8 @@ function regBody(r, dot){
   const d = its.devis[r.devis];
   if (r.devis) chips.append(chip(r.devis + (d ? " · " + eur(d.ttc) : "")));
   if (e && ["nouveau", "erreur", "en_cours"].includes(e.statut || "nouveau")) { const c = bcCompare(e); chips.append(chip(c.text, c.cls)); }
-  if (e && ["depose", "range"].includes(e.statut) && e.certificat === false) chips.append(chip("Certificat à récupérer sur Chorus", "warn"));
+  const ci = r.fac ? chorusInfo(r) : null;
+  if (ci && ci.statut) chips.append(chip("Chorus : " + chorusLib(ci.statut) + (ci.verifieLe ? " (lu le " + new Date(ci.verifieLe).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) + ")" : ""), CHORUS_ROUGE.test(ci.statut) ? "err" : "ok"));
   if (e && e.chorus && e.chorus.avant) chips.append(chip("Déposée avant l'appli"));
   if (e && e.chorus && e.chorus.numero) chips.append(chip("Chorus " + e.chorus.numero));
   if (e && e.dossier && e.dossier.url) { const a = document.createElement("a"); a.href = e.dossier.url; a.target = "_blank"; a.rel = "noopener"; a.className = "pill"; a.textContent = "Dossier : " + (e.dossier.lieu || "ouvrir"); chips.append(a); }
@@ -592,8 +600,44 @@ function initVentes(){
   $("regReset").onclick = () => { for (const id of ["regQ", "regMin", "regMax", "regDot", "regSt", "regMois", "regDu", "regAu", "regSrc", "regPc"]) $(id).value = ""; renderRegistre(); };   // pas de « change » sur la recherche : il redessinerait la liste au moment du clic
   $("bcOutlook").onclick = allowOutlook;
   $("bcChorus").href = CHORUS_URL;
+  $("chorusSweep").onclick = async () => { const b = $("chorusSweep"); b.disabled = true; b.textContent = "Lecture des statuts Chorus…"; try { await actualiserChorus(true); } finally { b.disabled = false; b.textContent = "Relire les statuts Chorus"; } };
   $("bcShowIgnored").onclick = async () => { for (const e of Object.values(bcLedger.bc)) if (e.statut === "ignore") setBc(e.bc, { statut: e.avant || "nouveau" }); renderVentes(); await saveBcLedger(); };
 }
+/* ---------- Suivi des statuts Chorus (lecture seule, relais /chorus/statut) ---------- */
+const CHORUS_ROUGE = /SUSPEN|REJET|REFUS|RECYCL|ANNUL/i;
+const CHORUS_FINAL = /MISE_EN_PAIEMENT|COMPTABILIS/i;   // payée : relue une fois par semaine seulement
+const chorusLib = st => ({ DEPOSEE: "Déposée", EN_COURS_ACHEMINEMENT: "En cours d'acheminement", MISE_A_DISPOSITION: "Mise à disposition", A_RECYCLER: "À recycler", REJETEE: "Rejetée", SUSPENDUE: "Suspendue", COMPLETEE: "Complétée", SERVICE_FAIT: "Service fait", MANDATEE: "Mandatée", MISE_EN_PAIEMENT: "Mise en paiement", COMPTABILISEE: "Comptabilisée", MISE_A_DISPOSITION_COMPTABLE: "Mise à disposition comptable", REFUSEE: "Refusée", ANNULEE: "Annulée" }[st] || String(st || "").replace(/_/g, " ").toLowerCase());
+function chorusInfo(r){
+  const c = bcLedger && bcLedger.chorusFac && bcLedger.chorusFac[r.fac];
+  if (c) return c;
+  const e = r.e; return e && e.chorus && e.chorus.statut ? { statut: e.chorus.statut, trouve: true } : null;
+}
+let chorusSweeping = false;
+async function actualiserChorus(force){
+  if (chorusSweeping || !bcLedger) return;
+  chorusSweeping = true;
+  try {
+    const now = Date.now(), cf = bcLedger.chorusFac = bcLedger.chorusFac || {};
+    const due = regRows().filter(r => r.fac && r.grp === "depose").map(r => ({ n: r.fac, c: cf[r.fac] }))
+      .filter(x => force || !x.c || now - Date.parse(x.c.verifieLe || 0) > (x.c.statut && CHORUS_FINAL.test(x.c.statut) ? 7 * 86400e3 : 6 * 3600e3))
+      .sort((a, b) => String((a.c || {}).verifieLe || "").localeCompare(String((b.c || {}).verifieLe || "")))
+      .slice(0, force ? 200 : 60);
+    if (!due.length) return;
+    let n = 0;
+    for (const x of due) {
+      try {
+        const j = await (await relay("/chorus/statut?numero=" + encodeURIComponent(x.n), await getToken())).json();
+        const f = (j.factures || [])[0];
+        const prev = cf[x.n] && cf[x.n].statut;
+        cf[x.n] = { statut: f ? f.statut || "" : "", trouve: !!f, verifieLe: new Date().toISOString(), depuis: f && prev === f.statut ? (cf[x.n].depuis || "") : new Date().toISOString() };
+        n++;
+        if (n % 10 === 0) renderRegistre();
+      } catch(x2) { bcProgress.unshift("Statuts Chorus : lecture interrompue (" + (x2.message || x2) + ")"); break; }
+    }
+    if (n) { await saveBcLedger(); renderVentes(); }
+  } finally { chorusSweeping = false; }
+}
+
 // Au démarrage : registre, puis recherche automatique au plus toutes les 2 heures
 async function ventesBoot(){
   if (!CFG.automationFolderId) return;
@@ -601,6 +645,9 @@ async function ventesBoot(){
   verifierChorus().then(renderVentes).catch(() => {});   // lecture seule : factures ITS déjà déposées sur Chorus
   try { await loadItsCfg(true); renderVentes(); if (itsServeur()) itsAnalyse(); } catch(e) { bcProgress.unshift("Configuration ITS illisible : " + (e.message || e)); renderVentes(); }
   if (Date.now() - store.get("scanner.bc.last", 0) > 2 * 3600e3) detectBc(false);
+  // statuts Chorus : relus 20 s après l'ouverture (le temps de lire ITS), puis toutes les heures tant que l'appli est ouverte
+  setTimeout(() => actualiserChorus().catch(() => {}), 20e3);
+  setInterval(() => actualiserChorus().catch(() => {}), 3600e3);
 }
 
 /* ---------- ⚙ Configuration : identifiant ITS (chiffré par le relais, jamais en clair) ---------- */
