@@ -444,7 +444,7 @@ body:not([data-tab="onedrive"]) .tab-onedrive,body:not([data-tab="gmail"]) .tab-
     <div class="regbar vr vr5" role="group" aria-labelledby="regTitle">
       <input id="regQ" type="search" placeholder="N° BC, facture, devis, intervention, école, expéditeur, montant… (plusieurs mots)" aria-label="Rechercher un BC ou une facture">
       <select id="regSt" aria-label="Statut">
-        <option value="">Statut : tous</option><option value="afacturer">À facturer</option><option value="facture">Facturés, dépôt à faire</option><option value="depose">Déposés sur Chorus</option><option value="ignore">Ignorés</option>
+        <option value="">Statut : tous</option><option value="afacturer">À facturer</option><option value="facture">Facturés, dépôt à faire</option><option value="depose">Déposés sur Chorus</option><option value="payee">Payées (Qonto)</option><option value="impayee">Déposées, pas encore payées</option><option value="ignore">Ignorés</option>
       </select>
       <select id="regPc" aria-label="Pièces et contrôles">
         <option value="">Pièces : toutes</option><option value="avecfac">Avec facture</option><option value="sansfac">Sans facture</option><option value="ecart">Écart de montant BC / facture</option><option value="sansdevis">Sans devis trouvé</option><option value="sansbc">Sans PDF du BC</option><option value="dossier">Avec dossier</option><option value="illisible">BC illisible ou à plusieurs devis</option>
@@ -466,7 +466,7 @@ body:not([data-tab="onedrive"]) .tab-onedrive,body:not([data-tab="gmail"]) .tab-
       <button class="btn ghost small" id="bcScan" type="button">Chercher les nouveaux BC</button>
       <button class="btn primary" id="bcGo" type="button" disabled>Facturer et déposer sur Chorus</button>
     </div>
-    <div class="hint">Cochez les BC à facturer (ligne dépliée pour contrôler), puis « Facturer et déposer » : facture ITS, dossier, dépôt Chorus avec contrôle anti-doublon. Rien ne part sur Chorus sans ce clic. <span class="dot v"></span> déposé, tout va bien · <span class="dot o"></span> à vérifier ou à faire · <span class="dot r"></span> problème</div>
+    <div class="hint">Cochez les BC à facturer (ligne dépliée pour contrôler), puis « Facturer et déposer » : facture ITS, dossier, dépôt Chorus avec contrôle anti-doublon. Rien ne part sur Chorus sans ce clic. <span class="dot v"></span> déposé ou payé, tout va bien · <span class="dot o"></span> à vérifier ou à faire · <span class="dot r"></span> problème</div>
     <div class="bclog" id="bcLog" hidden></div>
     <div class="reglist" id="regList"></div>
     <button class="btn ghost small" id="bcShowIgnored" type="button" hidden>Réafficher les BC ignorés</button>

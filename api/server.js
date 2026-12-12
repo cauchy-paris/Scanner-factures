@@ -81,6 +81,27 @@ async function attachToTransaction(id, buf, type, name, force){
 }
 
 // Toutes les factures électroniques fournisseurs (source e_invoicing), au format attendu par l'appli
+// Encaissements (crédits) Qonto depuis une date, en lecture seule : sert à marquer « Payée » les factures de vente (n° F-AAAA-NNN dans la référence du virement)
+async function listEncaissements(from){
+  const org = await qonto("/organization");
+  const comptes = ((org.organization || {}).bank_accounts || []).filter(b => b.status !== "closed");
+  const out = [];
+  for (const b of comptes) for (const status of ["completed", "pending"]) {
+    for (let page = 1; page <= 30; page++) {
+      const q = new URLSearchParams({ bank_account_id: b.id, side: "credit", per_page: "100", page: String(page), "status[]": status });
+      q.set(status === "pending" ? "emitted_at_from" : "settled_at_from", from);
+      const j = await qonto("/transactions?" + q.toString());
+      for (const t of j.transactions || []) {
+        const txt = [t.reference, t.label, t.note].filter(Boolean).join(" ");
+        out.push({ id: t.id, montant: t.amount, date: t.settled_at || t.emitted_at || "", libelle: t.label || "", reference: t.reference || "", statut: t.status,
+          factures: [...new Set((txt.match(/F-?\s?20\d{2}-\d{1,4}/gi) || []).map(x => x.toUpperCase().replace(/\s/g, "").replace(/^F-?(20\d{2})-0*(\d+)$/, (m, a, n) => "F-" + a + "-" + n.padStart(3, "0"))))],
+          rev: /\bREV\b/i.test(txt) });
+      }
+      if (!(j.meta && j.meta.next_page)) break;
+    }
+  }
+  return out;
+}
 async function listEinvoices(){
   const out = [];
   for (let page = 1; page && page < 50; ) {
@@ -146,6 +167,7 @@ http.createServer(async (req, res) => {
     const bad = await checkUser(req); if (bad) return send(res, origin, bad[0], { error: bad[1] });
     try {
       if (url.pathname === "/qonto/einvoices") return send(res, origin, 200, { invoices: await listEinvoices() });
+      if (url.pathname === "/qonto/encaissements") { const from = String(url.searchParams.get("from") || "").slice(0, 25); if (!/^\d{4}-\d{2}-\d{2}/.test(from)) return send(res, origin, 400, { error: "Paramètre from (AAAA-MM-JJ) requis." }); return send(res, origin, 200, { encaissements: await listEncaissements(from) }); }
       if (url.pathname === "/qonto/pdf") {
         const id = url.searchParams.get("attachment") || "";
         if (!/^[0-9a-f-]{36}$/i.test(id)) return send(res, origin, 400, { error: "Pièce jointe invalide." });

@@ -468,6 +468,9 @@ const bcChoice = {};   // cases cochées ou décochées à la main (gardées qua
 function ecartFac(r){ return r.fac && r.facTtc != null && r.ttc != null ? Math.round(Math.abs(r.facTtc - r.ttc) * 100) / 100 : 0; }
 function regDot(r){
   const e = r.e, ec = ecartFac(r);
+  const pi = paieInfo(r);
+  if (pi && pi.complet) return ["v", "Payée sur Qonto le " + new Date(pi.date).toLocaleDateString("fr-FR") + " : " + eur(pi.montant) + (pi.rev ? " (revalorisée)" : "") + (pi.attente ? ", virement en cours" : "")];
+  if (pi) return ["o", "Payée en partie sur Qonto : " + eur(pi.montant) + " reçus, reste " + eur(pi.reste)];
   const ci = r.fac ? chorusInfo(r) : null;
   if (ci && ci.statut && CHORUS_ROUGE.test(ci.statut)) return ["r", "Chorus : facture " + chorusLib(ci.statut).toLowerCase()];
   const cl = ci && ci.statut ? " (Chorus : " + chorusLib(ci.statut).toLowerCase() + ")" : "";
@@ -494,6 +497,8 @@ function regBody(r, dot){
   const d = its.devis[r.devis];
   if (r.devis) chips.append(chip(r.devis + (d ? " · " + eur(d.ttc) : "")));
   if (e && ["nouveau", "erreur", "en_cours"].includes(e.statut || "nouveau")) { const c = bcCompare(e); chips.append(chip(c.text, c.cls)); }
+  const pi = paieInfo(r);
+  if (pi) chips.append(chip((pi.complet ? "Payée" : "Payée en partie") + " · " + eur(pi.montant) + " le " + new Date(pi.date).toLocaleDateString("fr-FR") + (pi.rev ? " · revalorisée" + (pi.du ? " +" + (Math.round((pi.montant / pi.du - 1) * 1000) / 10).toString().replace(".", ",") + " %" : "") : ""), pi.complet ? "ok" : "warn"));
   const ci = r.fac ? chorusInfo(r) : null;
   if (ci && ci.statut) chips.append(chip("Chorus : " + chorusLib(ci.statut) + (ci.verifieLe ? " (lu le " + new Date(ci.verifieLe).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) + ")" : ""), CHORUS_ROUGE.test(ci.statut) ? "err" : "ok"));
   if (e && e.chorus && e.chorus.avant) chips.append(chip("Déposée avant l'appli"));
@@ -543,7 +548,7 @@ function renderRegistre(){
   const all = regRows(); for (const r of all) r.dot = regDot(r);
   fillRegMois(all);
   let rows = all.filter(r => {
-    if (stf && r.grp !== stf) return false;
+    if (stf === "payee" ? !(paieInfo(r) || {}).complet : stf === "impayee" ? r.grp !== "depose" || (paieInfo(r) || {}).complet : stf && r.grp !== stf) return false;
     if (mois && !r.date.startsWith(mois)) return false;
     if (du && (!r.date || r.date < du)) return false;
     if (au && (!r.date || r.date > au)) return false;
@@ -554,7 +559,7 @@ function renderRegistre(){
     if (!isNaN(mtMin) && (mt == null || mt < mtMin - 0.004)) return false;
     if (!isNaN(mtMax) && (mt == null || mt > mtMax + 0.004)) return false;
     if (!mots.length) return true;
-    const txt = norm([r.bc, r.fac, r.devis, r.objet, r.date, r.date.split("-").reverse().join("/"), (REG_ST[r.grp] || [r.st])[0], r.extra].join(" "));
+    const txt = norm([r.bc, r.fac, r.devis, r.objet, r.date, r.date.split("-").reverse().join("/"), (REG_ST[r.grp] || [r.st])[0], r.extra, paieInfo(r) ? "payee paye" : ""].join(" "));
     return mots.every(m => motOk(r, txt, m));
   });
   const nf = [dotf, mois, du, au, src, pc, $("regMin").value, $("regMax").value, stf, q].filter(Boolean).length;
@@ -576,6 +581,7 @@ function renderRegistre(){
     }
     const dt = document.createElement("span"); dt.className = "dot " + r.dot[0]; dt.title = r.dot[1]; dt.setAttribute("role", "img"); dt.setAttribute("aria-label", r.dot[1]);
     head.push(dt, " ", r.fac ? Object.assign(document.createElement("b"), { textContent: r.fac }) : Object.assign(document.createElement("span"), { className: "nf", textContent: "Non facturé" }), " · BC " + r.bc);
+    const pi = paieInfo(r); if (pi) head.push(" ", chip(pi.complet ? "Payée" : "Payée en partie", pi.complet ? "ok" : "warn"));
     box.append(regItem("v:" + r.bc + ":" + r.fac, head, r.ttc != null ? eur(r.ttc) : r.facTtc != null ? eur(r.facTtc) : "", regBody(r, r.dot)));
   }
   if (rows.length > 150) { const p = document.createElement("div"); p.className = "hint"; p.textContent = "150 premières lignes affichées : précisez la recherche."; box.append(p); }
@@ -612,6 +618,33 @@ function chorusInfo(r){
   if (c) return c;
   const e = r.e; return e && e.chorus && e.chorus.statut ? { statut: e.chorus.statut, trouve: true } : null;
 }
+/* ---------- Paiements reçus sur Qonto (lecture seule, relais /qonto/encaissements) ---------- */
+let qontoPaie = null;   // { "F-2026-147": { montant, date, rev, n } }
+const facKey = n => String(n || "").toUpperCase().replace(/\s/g, "").replace(/^F-?(20\d{2})-0*(\d+).*$/, (m, a, b) => "F-" + a + "-" + b.padStart(3, "0"));
+function setPaie(list){
+  const m = {};
+  for (const t of list || []) for (const f of t.factures || []) {
+    const x = m[f] = m[f] || { montant: 0, date: "", rev: false, n: 0, attente: false };
+    x.montant = Math.round((x.montant + (+t.montant || 0)) * 100) / 100; x.n++; x.rev = x.rev || !!t.rev; x.attente = x.attente || t.statut === "pending";
+    if (String(t.date) > x.date) x.date = String(t.date);
+  }
+  qontoPaie = m;
+}
+async function chargerPaiements(force){
+  const cache = store.get("scanner.ventes.paie", null);
+  if (!force && cache && Date.now() - cache.t < 3 * 3600e3) { setPaie(cache.list); return; }
+  const from = new Date().getFullYear() - 1 + "-01-01";
+  const j = await (await relay("/qonto/encaissements?from=" + from, await getToken())).json();
+  store.set("scanner.ventes.paie", { t: Date.now(), list: j.encaissements || [] });
+  setPaie(j.encaissements || []);
+}
+function paieInfo(r){
+  if (!qontoPaie || !r.fac) return null;
+  const p = qontoPaie[facKey(r.fac)]; if (!p) return null;
+  const du = r.facTtc != null ? +r.facTtc : r.ttc != null ? +r.ttc : null;
+  return Object.assign({ complet: du == null || p.montant >= du - 0.05, reste: du == null ? 0 : Math.round((du - p.montant) * 100) / 100, du }, p);
+}
+
 let chorusSweeping = false;
 async function actualiserChorus(force){
   if (chorusSweeping || !bcLedger) return;
@@ -649,6 +682,8 @@ async function ventesBoot(){
   if (Date.now() - store.get("scanner.bc.last", 0) > 2 * 3600e3) detectBc(false);
   // statuts Chorus : une fois par jour à partir de 8 h (20 s après l'ouverture, le temps de lire ITS ; si l'appli reste ouverte, contrôle toutes les 30 min, sans relecture avant le 8 h suivant)
   setTimeout(() => actualiserChorus().catch(() => {}), 20e3);
+  chargerPaiements().then(renderVentes).catch(x => { bcProgress.unshift("Paiements Qonto illisibles : " + (x.message || x)); });
+  setInterval(() => chargerPaiements().then(renderVentes).catch(() => {}), 3600e3);
   setInterval(() => actualiserChorus().catch(() => {}), 1800e3);
 }
 
