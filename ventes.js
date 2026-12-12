@@ -617,11 +617,13 @@ async function actualiserChorus(force){
   if (chorusSweeping || !bcLedger) return;
   chorusSweeping = true;
   try {
-    const now = Date.now(), cf = bcLedger.chorusFac = bcLedger.chorusFac || {};
+    // une lecture par jour, à partir de 8 h (choix de Farid du 12/12) : une facture déjà lue depuis 8 h ce matin n'est pas relue
+    const now = new Date(), cf = bcLedger.chorusFac = bcLedger.chorusFac || {};
+    const h8 = new Date(now); h8.setHours(8, 0, 0, 0); if (now < h8) h8.setDate(h8.getDate() - 1);
     const due = regRows().filter(r => r.fac && r.grp === "depose").map(r => ({ n: r.fac, c: cf[r.fac] }))
-      .filter(x => force || !x.c || now - Date.parse(x.c.verifieLe || 0) > (x.c.statut && CHORUS_FINAL.test(x.c.statut) ? 7 * 86400e3 : 6 * 3600e3))
+      .filter(x => force || !x.c || Date.parse(x.c.verifieLe || 0) < (x.c.statut && CHORUS_FINAL.test(x.c.statut) ? h8 - 6 * 86400e3 : +h8))
       .sort((a, b) => String((a.c || {}).verifieLe || "").localeCompare(String((b.c || {}).verifieLe || "")))
-      .slice(0, force ? 200 : 60);
+      .slice(0, 200);
     if (!due.length) return;
     let n = 0;
     for (const x of due) {
@@ -645,9 +647,9 @@ async function ventesBoot(){
   verifierChorus().then(renderVentes).catch(() => {});   // lecture seule : factures ITS déjà déposées sur Chorus
   try { await loadItsCfg(true); renderVentes(); if (itsServeur()) itsAnalyse(); } catch(e) { bcProgress.unshift("Configuration ITS illisible : " + (e.message || e)); renderVentes(); }
   if (Date.now() - store.get("scanner.bc.last", 0) > 2 * 3600e3) detectBc(false);
-  // statuts Chorus : relus 20 s après l'ouverture (le temps de lire ITS), puis toutes les heures tant que l'appli est ouverte
+  // statuts Chorus : une fois par jour à partir de 8 h (20 s après l'ouverture, le temps de lire ITS ; si l'appli reste ouverte, contrôle toutes les 30 min, sans relecture avant le 8 h suivant)
   setTimeout(() => actualiserChorus().catch(() => {}), 20e3);
-  setInterval(() => actualiserChorus().catch(() => {}), 3600e3);
+  setInterval(() => actualiserChorus().catch(() => {}), 1800e3);
 }
 
 /* ---------- ⚙ Configuration : identifiant ITS (chiffré par le relais, jamais en clair) ---------- */
