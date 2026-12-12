@@ -230,6 +230,9 @@ details.reg summary .bcsel{display:flex;align-items:center}details.reg summary i
 details.reg .rh .nf{color:var(--muted);font-weight:500}
 details.vset{margin-top:14px;border-top:1px solid var(--line);padding-top:8px}details.vset summary{cursor:pointer;display:flex;align-items:center;gap:8px;flex-wrap:wrap}details.vset[open]>*:not(summary){margin-top:8px}
 .regbar.vr.vr5{grid-template-columns:repeat(5,minmax(0,1fr))}@media (max-width:700px){.regbar.vr.vr5{grid-template-columns:1fr 1fr}}
+.dec{display:flex;flex-direction:column;gap:6px;border-top:1px dashed var(--line);padding-top:8px;margin-top:2px}.dec .label{font-size:12px}
+.decf{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.decf input,.decf select{font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:inherit;min-width:0;flex:1 1 140px}
+.cands{display:flex;flex-direction:column;gap:6px}.cand{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 8px;border:1px solid var(--line);border-radius:9px}.cand>span:first-child{flex:1;min-width:180px}
 details.reg .rh{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}details.reg .rb{padding:0 10px 10px;display:flex;flex-direction:column;gap:6px}
 .piece.off{opacity:.55}
 .pieces{gap:6px;flex-wrap:wrap;margin-top:4px}.piece{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:5px 10px;border:1px solid var(--line)!important;border-radius:8px}
@@ -356,7 +359,7 @@ body:not([data-tab="onedrive"]) .tab-onedrive,body:not([data-tab="gmail"]) .tab-
     <div class="qhead"><div class="label" id="arTitle">Toutes les factures d'achat</div><button class="btn ghost small" id="arRefresh" type="button">Actualiser</button></div>
     <div class="regbar ar" role="group" aria-labelledby="arTitle">
       <input id="arQ" type="search" placeholder="Fournisseur, n° de facture, montant, motif…" aria-label="Rechercher une facture d'achat">
-      <select id="arSt" aria-label="Statut"><option value="">Tous les statuts</option><option value="ok">Justifiée sur Qonto</option><option value="valider">À valider</option><option value="verifier">À vérifier / erreur</option></select>
+      <select id="arSt" aria-label="Statut"><option value="">Tous les statuts</option><option value="ok">Justifiée sur Qonto</option><option value="valider">À valider</option><option value="verifier">À vérifier / erreur</option><option value="decide">Décidées (en attente de la routine)</option></select>
       <select id="arCat" aria-label="Catégorie"><option value="">Toutes les catégories</option></select>
       <select id="arSrc" aria-label="Source"><option value="">Toutes les sources</option></select>
       <select id="arMois" aria-label="Mois"><option value="">Toute l'année</option></select>

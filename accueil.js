@@ -73,7 +73,8 @@ async function accueilLoad(force){
   try {
     const path = (CFG.defaultPath || []).map(encodeURIComponent).join("/");
     const inbox = path ? graph("/me/drive/root:/" + path + ":/children?$select=id,name,file&$top=200").then(l => (l.value || []).filter(f => f.file)).catch(e => { ac.err.push("« À traiter » : " + (e.status ? errText(e) : (e.message || e))); return null; }) : Promise.resolve(null);
-    const [dep, bc, vir, qq, dq, files] = await Promise.all([acRead(EXPENSES_JSON), acRead(BC_LEDGER), acRead(TRANSFERS), acRead(QUEUE), acRead(DEPOSIT), inbox]);
+    const [dep, bc, vir, qq, dq, files, dec] = await Promise.all([acRead(EXPENSES_JSON), acRead(BC_LEDGER), acRead(TRANSFERS), acRead(QUEUE), acRead(DEPOSIT), inbox, acRead(DECISIONS)]);
+    if (dec !== undefined) arDecisions = (dec && dec.decisions) || {};   // décisions déjà prises dans l'appli : plus « à faire »
     ac.data = { dep, bc, vir, qq, dq, files }; ac.at = Date.now();
   } finally { ac.busy = false; $("acRefresh").disabled = false; }
   renderAccueil();
