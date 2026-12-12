@@ -11,7 +11,10 @@
 const BC_LEDGER = "bons_commande.json", BC_FOLDER = "Bons de commande";
 const ITS_ORIGIN = "https://www.idea-to-software.com";
 const ITS_URL = CFG.itsUrl || ITS_ORIGIN + "/votre-espace/devis_liste.php";
-const FACT_ROOT = CFG.facturesRoot || "Cauchy/01_Production/2026/Facture";
+// Dossier des factures de vente dans OneDrive en ligne. Il a été déplacé dans DASCO_DFPE le 09/12/2026 :
+// on essaie chaque emplacement connu, et s'il n'y en a aucun on crée l'arborescence en ligne (la synchro la redescend sur le PC).
+const FACT_ROOTS = [...new Set([CFG.facturesRoot, "Cauchy/01_Production/2026/DASCO_DFPE/Facture", "Cauchy/01_Production/2026/Facture"].filter(Boolean))];
+const FACT_ROOT = FACT_ROOTS[0];
 const CHORUS_URL = "https://portail.chorus-pro.gouv.fr/";
 const ASSIST_SRC = location.origin + location.pathname.replace(/[^/]*$/, "") + "its-assistant.js";
 const BOOKMARKLET = "javascript:(function(){var s=document.createElement('script');s.src='" + ASSIST_SRC + "?v='+Date.now();document.body.appendChild(s);})();";
@@ -260,14 +263,23 @@ async function findInvoiceFolder(numero){
   }
   return null;
 }
-async function factRoot(name){ return graph("/me/drive/root:/" + enc(FACT_ROOT + "/" + name) + "?$select=id,name"); }
+async function factRoot(name, creer){
+  for (const r of FACT_ROOTS) {
+    try { return Object.assign(await graph("/me/drive/root:/" + enc(r + "/" + name) + "?$select=id,name,webUrl"), { racine: r }); }
+    catch(e) { if (e.status !== 404) throw e; }
+  }
+  if (!creer) throw Object.assign(new Error("dossier « " + name + " » introuvable dans OneDrive"), { status: 404 });
+  let parent = await graph("/me/drive/root?$select=id");
+  for (const part of (FACT_ROOT + "/" + name).split("/")) parent = await childFolder(parent.id, part);
+  return Object.assign(parent, { racine: FACT_ROOT, cree: true });
+}
 async function facturerUn(e){
   const step = t => { bcProgress.unshift(e.bc + " : " + t); renderVentes(); };
   const devis = its.devis[e.devisRef] || {};
   if (!(e.facture && e.facture.numero) && (e.illisible || e.devisMultiples || !e.devisRef)) throw new Error("ce BC ne peut pas être facturé automatiquement (" + bcCompare(e).text + ")");
   // 0. le dossier « Facture/A envoyer » doit être visible dans OneDrive avant de créer quoi que ce soit dans ITS
-  try { await factRoot("A envoyer"); }
-  catch(x) { throw new Error(x.status === 404 ? "dossier « " + FACT_ROOT + "/A envoyer » introuvable dans OneDrive (synchronisation du PC ?) : rien n'a été créé" : "OneDrive : " + errText(x)); }
+  try { const a = await factRoot("A envoyer", true); if (a.cree) step("dossier « " + FACT_ROOT + "/A envoyer » créé dans OneDrive en ligne"); }
+  catch(x) { throw new Error("OneDrive en ligne inaccessible (" + errText(x) + ") : rien n'a été créé"); }
   // 1. facture ITS
   setBc(e.bc, { statut: "en_cours", motif: "" });
   const r = itsServeur() ? await facturerServeur(e, step) : await itsAsk({ kind: "facturer", bc: e.bc, devisRef: e.devisRef, devisId: devis.id }, "its-facture", 180000);
@@ -282,7 +294,7 @@ async function facturerUn(e){
   // 3. dossier « A envoyer/<n° - objet> » : facture + devis + BC, sans rien écraser
   const bcBlob = await downloadItem(e.pdf.id);
   const facBlob = new Blob([r.facturePdf], { type: "application/pdf" });
-  const aEnvoyer = await factRoot("A envoyer");
+  const aEnvoyer = await factRoot("A envoyer", true);
   const exist = await findInvoiceFolder(fac.numero);   // dossier déjà là (A envoyer, En attente, Payé) : on le complète sans doublon
   const dir = exist || await childFolder(aEnvoyer.id, safeName(fac.numero + " - " + String(fac.objet).replace(/\//g, "")));
   if (exist) step("dossier existant réutilisé : " + exist.lieu + "/" + exist.name);
@@ -302,7 +314,7 @@ async function facturerUn(e){
   // 5. dossier déplacé dans « En attente de paiement » (jamais par-dessus un dossier existant)
   if (exist && exist.lieu !== "A envoyer") { setBc(e.bc, { statut: "range" }); await saveBcLedger(); return; }
   try {
-    const attente = await factRoot("En attente de paiement");
+    const attente = await factRoot("En attente de paiement", true);
     await graph("/me/drive/items/" + dir.id + "?@microsoft.graph.conflictBehavior=fail", { method: "PATCH", json: { parentReference: { id: attente.id } } });
     setBc(e.bc, { statut: "range", dossier: { id: dir.id, nom: dir.name, url: dir.webUrl || "", lieu: "En attente de paiement" } });
     step("dossier rangé dans En attente de paiement");
