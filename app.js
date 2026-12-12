@@ -1358,13 +1358,24 @@ function renderGmailCfg(){
   if ($("cfgState")) $("cfgState").textContent = c ? c.email + when : gmailCfg === undefined ? "…" : "Non configurée";
   if ($("mailBoxCfg")) $("mailBoxCfg").textContent = c ? "Boîte lue : " + c.email : gmailCfg === null ? "Boîte Gmail non configurée : bouton « ⚙ Configuration » en haut de l'appli." : "";
 }
+// Réveil du relais (offre gratuite Render : jusqu'à ~1 min 30 de démarrage)
+async function wakeApi(){
+  for (let i = 0; i < 14; i++) { try { const h = await fetch(API_URL + "/health", {cache: "no-store"}); if (h.ok) return true; } catch(e) {} await new Promise(r => setTimeout(r, 8000)); }
+  return false;
+}
 async function gmailCall(path, body){
   const token = await getToken();
-  for (let i = 0; i < 6; i++) { try { const h = await fetch(API_URL + "/health", {cache: "no-store"}); if (h.ok) break; } catch(e) {} await new Promise(r => setTimeout(r, 8000)); }
-  const r = await fetch(API_URL + path, { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
-  return j;
+  await wakeApi();
+  // relais encore en démarrage (502/503/504 de Render, ou coupure réseau) : on réessaie au lieu d'abandonner l'import
+  for (let k = 0; ; k++) {
+    let r;
+    try { r = await fetch(API_URL + path, { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify(body) }); }
+    catch(e) { if (k < 3) { await new Promise(x => setTimeout(x, 10000)); await wakeApi(); continue; } throw new Error("le service de l'appli ne répond pas (" + API_URL + "), réessayez dans une minute"); }
+    if ([502, 503, 504].includes(r.status) && k < 3) { await new Promise(x => setTimeout(x, 10000)); continue; }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+    return j;
+  }
 }
 const b64Blob = (b64, type) => { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return new Blob([u], { type }); };
 // Importe les pièces jointes des mails non traités dans « À traiter ». Renvoie null si Gmail n'est pas configuré.
@@ -1386,7 +1397,15 @@ function knownDocs(ledger){
   }
   return k;
 }
+// Un import déjà en cours dans cette page (ex. celui lancé à l'ouverture de l'appli) : on attend sa fin puis on relance
+// avec la période demandée, au lieu de passer en silence au connecteur Gmail (cause d'imports « ratés »).
+let gmailRun = null;
 async function importGmail(msg, period){
+  if (gmailRun) { if (msg) msg.textContent = "Import Gmail déjà en cours (ouverture de l'appli) : attente de sa fin…"; try { await gmailRun; } catch(e) {} }
+  const p = importGmail0(msg, period); gmailRun = p;
+  try { return await p; } finally { if (gmailRun === p) gmailRun = null; }
+}
+async function importGmail0(msg, period){
   if (!API_URL || !CFG.automationFolderId || gmailBusy) return null;
   const cfg = await loadGmailCfg(); if (!cfg) return null;
   const inbox = (CFG.defaultPath || []).map(encodeURIComponent).join("/");
@@ -1486,7 +1505,7 @@ async function autoQueue(){
   if (!API_URL || !CFG.automationFolderId) return;
   try {
     const token = await getToken();
-    for (let i = 0; i < 6; i++) { try { const h = await fetch(API_URL + "/health", {cache: "no-store"}); if (h.ok) break; } catch(e) {} await new Promise(r => setTimeout(r, 8000)); }
+    await wakeApi();
     let res = await processQontoQueue(token, null);
     try { const d = await processDepositQueue(token, null); if (d) res = { text: (res ? res.text : "") + d.text, errors: (res ? res.errors : []).concat(d.errors) }; }
     catch(e) { res = { text: res ? res.text : "", errors: (res ? res.errors : []).concat(["Dépôt OneDrive : " + (e.message || e)]) }; }
@@ -1565,11 +1584,11 @@ async function runNow(mode, ui){
   const btn = $(ui ? ui.btn : mode === "qonto" ? "qontoImport" : mode === "mail" ? "runMail" : "runNow"), msg = $(ui ? ui.msg : mode === "qonto" ? "qontoMsg" : mode === "mail" ? "mailMsg" : "runMsg");
   if (!API_URL) { msg.textContent = "Le service de lancement n'est pas encore configuré."; return; }
   btn.disabled = true; msg.className = "hint"; msg.textContent = "Lancement… (jusqu'à 1 minute si le service était en veille)";
+  let done = "", errors = [];
   try {
     const token = await getToken();
     // réveille le service (offre gratuite Render : mise en veille), puis lance
-    for (let i = 0; i < 6; i++) { try { const h = await fetch(API_URL + "/health", {cache: "no-store"}); if (h.ok) break; } catch(e) {} await new Promise(r => setTimeout(r, 8000)); }
-    let done = "", errors = [];
+    await wakeApi();
     const period = mode ? periodOf(mode) : null;
     if (!mode) {
       try {
@@ -1605,7 +1624,7 @@ async function runNow(mode, ui){
       : /^mail/.test(mode) ? done + "Traitement des mails lancé (" + period.label + "). Les factures trouvées apparaîtront ci-dessous d'ici quelques minutes, avec leur motif en cas de problème."
       : done + "Traitement lancé. Les factures apparaîtront ci-dessous d'ici quelques minutes, avec leur motif en cas de problème.";
     store.set("scanner.lastRun", Date.now()); if (mode !== "qonto") { refreshInbox(); refreshTracking(); for (const t of [180000, 360000, 600000]) setTimeout(async () => { try { await processDepositQueue(await getToken(), null); } catch(e) {} await autoExcel(false); refreshInbox(); refreshTracking(); }, t); }
-  } catch(e) { if (mode === "qonto") showErrors([].concat($("qontoErrors") && $("qontoErrors").dataset.list ? JSON.parse($("qontoErrors").dataset.list) : [], ["Lancement du traitement : " + (e.message || e)])); msg.className = "msg"; msg.textContent = "Lancement impossible : " + (e.code === "signed_out" ? "reconnectez-vous." : e instanceof TypeError ? "le service de lancement ne répond pas (" + API_URL + "). Réessayez dans une minute." : e.message); }
+  } catch(e) { if (mode === "qonto") showErrors([].concat($("qontoErrors") && $("qontoErrors").dataset.list ? JSON.parse($("qontoErrors").dataset.list) : [], ["Lancement du traitement : " + (e.message || e)])); msg.className = "msg"; msg.textContent = (done || "") + "Lancement impossible : " + (e.code === "signed_out" ? "reconnectez-vous." : e instanceof TypeError ? "le service de lancement ne répond pas (" + API_URL + "). Réessayez dans une minute." : e.message); }
   finally { setTimeout(() => { btn.disabled = false; }, 30000); }
 }
 $("runNow").onclick = () => runNow();
