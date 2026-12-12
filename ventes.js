@@ -486,6 +486,13 @@ function regItem(key, head, amount, body){
   return d;
 }
 
+function fillRegMois(all){
+  const sel = $("regMois"), ms = [...new Set(all.map(r => r.date.slice(0, 7)).filter(m => /^\d{4}-\d{2}$/.test(m)))].sort().reverse();
+  if (sel.dataset.k === ms.join()) return;
+  const cur = sel.value; sel.dataset.k = ms.join(); sel.length = 1;
+  for (const m of ms) sel.append(new Option(new Date(m + "-15").toLocaleDateString("fr-FR", { month: "long", year: "numeric" }), m));
+  sel.value = ms.includes(cur) ? cur : "";
+}
 /* ---------- Registre : tous les BC et leurs factures, avec recherche, filtre et tri ---------- */
 function regRows(){
   const rows = [], seen = new Set();
@@ -494,11 +501,13 @@ function regRows(){
     const d = its.devis[e.devisRef], f = e.facture || {};
     const st = e.statut || "nouveau";
     rows.push({ bc: e.bc, date: e.date || "", ttc: e.ttc, devis: e.devisRef || "", objet: (d && d.objet) || e.designation || "", fac: f.numero || ((its.factures[e.bc] || [])[0] || {}).numero || "",
-      facTtc: f.ttc, grp: ["nouveau", "erreur", "en_cours"].includes(st) ? "afacturer" : st === "facture_its" ? "facture" : ["depose", "range"].includes(st) ? "depose" : st === "ignore" ? "ignore" : "", st, pdf: e.pdf && e.pdf.url, dossier: e.dossier && e.dossier.url });
+      facTtc: f.ttc, grp: ["nouveau", "erreur", "en_cours"].includes(st) ? "afacturer" : st === "facture_its" ? "facture" : ["depose", "range"].includes(st) ? "depose" : st === "ignore" ? "ignore" : "", st, pdf: e.pdf && e.pdf.url, dossier: e.dossier && e.dossier.url,
+      src: [...new Set((e.sources || []).map(x => x.type).filter(Boolean))], extra: [(e.sources || []).map(x => [x.de, x.objet, x.fichier].join(" ")).join(" "), e.marche, e.designation, e.motif, e.chorus && e.chorus.numero, e.dossier && e.dossier.nom, f.date].join(" "),
+      illisible: !!e.illisible, multi: !!(e.devisMultiples && e.devisMultiples.length) });
   }
   // factures ITS portant un n° de BC que le registre ne connaît pas (facturées avant l'appli)
   for (const [bc, list] of Object.entries(its.factures || {})) if (!seen.has(bc)) for (const f of list)
-    rows.push({ bc, date: String(f.date || "").split("/").reverse().join("-"), ttc: f.ttc, devis: "", objet: "", fac: f.numero, facTtc: f.ttc, grp: "depose", st: "its", pdf: "", dossier: "" });
+    rows.push({ bc, date: String(f.date || "").split("/").reverse().join("-"), ttc: f.ttc, devis: "", objet: "", fac: f.numero, facTtc: f.ttc, grp: "depose", st: "its", pdf: "", dossier: "", src: ["its"], extra: "" });
   return rows;
 }
 const REG_ST = { afacturer: ["À facturer", "busy"], facture: ["Facturé, dépôt à faire", "warn"], depose: ["Facturé", "ok"], ignore: ["Ignoré", ""] };
@@ -506,9 +515,31 @@ function renderRegistre(){
   const box = $("regList"); if (!box) return;
   const norm = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const q = norm($("regQ").value).trim(), stf = $("regSt").value, sort = $("regSort").value;
-  const qn = q.replace(/\s/g, "").replace(",", ".");
-  let rows = regRows().filter(r => (!stf || r.grp === stf) && (!q || norm([r.bc, r.fac, r.devis, r.objet, r.date.split("-").reverse().join("/")].join(" ")).includes(q)
-    || (/^\d+([.]\d{1,2})?$/.test(qn) && [r.ttc, r.facTtc].some(v => v != null && String((+v).toFixed(2)).startsWith(qn)))));
+  const mois = $("regMois").value, du = $("regDu").value, au = $("regAu").value, src = $("regSrc").value, pc = $("regPc").value;
+  const mtMin = parseFloat(String($("regMin").value).replace(",", ".")), mtMax = parseFloat(String($("regMax").value).replace(",", "."));
+  const ecart = r => r.fac && r.facTtc != null && r.ttc != null && Math.abs(r.facTtc - r.ttc) >= 0.005;
+  // plusieurs mots = tous doivent se trouver (dans n'importe quel champ) ; un nombre cherche aussi dans les montants
+  const mots = q.split(/\s+/).filter(Boolean);
+  const motOk = (r, txt, m) => { const mn = m.replace(",", "."); return txt.includes(m) || (/^\d+([.]\d{1,2})?$/.test(mn) && [r.ttc, r.facTtc].some(v => v != null && String((+v).toFixed(2)).startsWith(mn))); };
+  const PC = { avecfac: r => !!r.fac, sansfac: r => !r.fac, ecart, sansdevis: r => !r.devis, sansbc: r => !r.pdf, dossier: r => !!r.dossier, illisible: r => r.illisible || r.multi };
+  const all = regRows();
+  fillRegMois(all);
+  let rows = all.filter(r => {
+    if (stf && r.grp !== stf) return false;
+    if (mois && !r.date.startsWith(mois)) return false;
+    if (du && (!r.date || r.date < du)) return false;
+    if (au && (!r.date || r.date > au)) return false;
+    if (src && !(r.src || []).includes(src)) return false;
+    if (pc && !PC[pc](r)) return false;
+    const mt = r.ttc != null ? +r.ttc : r.facTtc != null ? +r.facTtc : null;
+    if (!isNaN(mtMin) && (mt == null || mt < mtMin - 0.004)) return false;
+    if (!isNaN(mtMax) && (mt == null || mt > mtMax + 0.004)) return false;
+    if (!mots.length) return true;
+    const txt = norm([r.bc, r.fac, r.devis, r.objet, r.date, r.date.split("-").reverse().join("/"), (REG_ST[r.grp] || [r.st])[0], r.extra].join(" "));
+    return mots.every(m => motOk(r, txt, m));
+  });
+  const nf = [mois, du, au, src, pc, $("regMin").value, $("regMax").value, stf, q].filter(Boolean).length;
+  $("regReset").hidden = !nf;
   const num = s => +String(s || "").replace(/\D/g, "") || 0;
   const cmp = { "date-": (a, b) => b.date.localeCompare(a.date), "date+": (a, b) => a.date.localeCompare(b.date), "mt-": (a, b) => (b.ttc || 0) - (a.ttc || 0), "mt+": (a, b) => (a.ttc || 0) - (b.ttc || 0), bc: (a, b) => num(a.bc) - num(b.bc), fac: (a, b) => num(b.fac) - num(a.fac) }[sort];
   rows.sort(cmp);
@@ -539,7 +570,9 @@ function initVentes(){
   $("itsBookmark").onclick = ev => { ev.preventDefault(); alert("Glissez ce bouton dans la barre des favoris de Chrome (une seule fois). Ensuite, dans l'onglet ITS ouvert par Scanner, cliquez sur ce favori."); };
   $("bcScan").onclick = () => detectBc(true);
   $("bcGo").onclick = facturerSelection;
-  for (const id of ["regQ", "regSt", "regSort"]) { if (id.endsWith("Q")) $(id).oninput = renderRegistre; else $(id).onchange = renderRegistre; }   // pas de « change » sur la recherche : il redessinerait la liste au moment du clic
+  for (const id of ["regQ", "regMin", "regMax"]) $(id).oninput = renderRegistre;
+  for (const id of ["regSt", "regSort", "regMois", "regDu", "regAu", "regSrc", "regPc"]) $(id).onchange = renderRegistre;
+  $("regReset").onclick = () => { for (const id of ["regQ", "regMin", "regMax", "regSt", "regMois", "regDu", "regAu", "regSrc", "regPc"]) $(id).value = ""; renderRegistre(); };   // pas de « change » sur la recherche : il redessinerait la liste au moment du clic
   $("bcOutlook").onclick = allowOutlook;
   $("bcChorus").href = CHORUS_URL;
   $("bcShowIgnored").onclick = async () => { for (const e of Object.values(bcLedger.bc)) if (e.statut === "ignore") setBc(e.bc, { statut: e.avant || "nouveau" }); renderVentes(); await saveBcLedger(); };
