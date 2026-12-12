@@ -26,7 +26,7 @@ async function toutTraiter(){
   const err = (what, e) => errors.push(what + " : " + (e && e.status ? errText(e) : (e && e.message) || String(e)));
   try {
     const token = await getToken();
-    for (let i = 0; i < 6; i++) { try { const h = await fetch(API_URL + "/health", { cache: "no-store" }); if (h.ok) break; } catch(e) {} await new Promise(r => setTimeout(r, 8000)); }
+    await wakeApi();
     // 1. mêmes préparatifs que « Lancer le traitement OneDrive »
     try { const cv = await convertScannedInInbox(msg); if (cv.done.length) done += cv.done.length + " PDF scanné(s) converti(s) en JPEG. "; errors = errors.concat(cv.errors); } catch(e) { err("PDF scannés de « À traiter »", e); }
     try { await trackInbox(); } catch(e) { err("Lecture de « À traiter »", e); }
