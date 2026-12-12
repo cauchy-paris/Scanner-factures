@@ -135,9 +135,9 @@ function errText(e){
 
 /* ---------- Onglets : Photos et fichiers (par défaut), Factures Qonto, OneDrive, Gmail ---------- */
 // 4 onglets par sujet (À faire, Achats, Ventes, Banque) ; Achats garde ses vues Photos / OneDrive / Gmail / E-factures Qonto
-const TAB_GROUP = { afaire: "afaire", photos: "achats", onedrive: "achats", gmail: "achats", qonto: "achats", registre: "achats", ventes: "ventes", banque: "banque" };
+const TAB_GROUP = { accueil: "accueil", afaire: "afaire", photos: "achats", onedrive: "achats", gmail: "achats", qonto: "achats", registre: "achats", ventes: "ventes", banque: "banque" };
 function setTab(t, save){
-  t = TAB_GROUP[t] ? t : "afaire";
+  t = TAB_GROUP[t] ? t : "accueil";
   const g = TAB_GROUP[t];
   document.body.dataset.tab = t; document.body.dataset.group = g;
   for (const b of document.querySelectorAll("#tabs [role=tab]")) b.setAttribute("aria-selected", String(b.dataset.group === g));
@@ -146,7 +146,7 @@ function setTab(t, save){
   if (save) store.set("scanner.tab.v3", t);
 }
 for (const b of document.querySelectorAll("#tabs [role=tab], #subtabs [role=tab]")) b.onclick = () => { setTab(b.dataset.tab, true); window.scrollTo(0, 0); };
-setTab(store.get("scanner.tab.v3", "afaire"));
+setTab("accueil");   // l'appli s'ouvre toujours sur la page d'accueil (récapitulatif)
 
 /* ---------- Démarrage ---------- */
 async function boot(){
@@ -163,6 +163,7 @@ async function boot(){
       if (!auth.user) { const me = await graph("/me?$select=id,displayName,mail,userPrincipalName");
         auth.user = {id: me.id, name: me.displayName, mail: me.mail || me.userPrincipalName}; store.set("scanner.user", auth.user); }
       sessionStorage.removeItem("scanner.silentTried");
+      if (typeof accueilBoot === "function") accueilBoot();   // page d'accueil indépendante : chargée avant tout le reste
       await initDest();
       refreshTracking();
       refreshInbox();
