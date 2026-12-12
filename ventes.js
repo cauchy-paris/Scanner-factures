@@ -471,10 +471,9 @@ function regDot(r){
   if (st === "nouveau" || st === "en_cours") { const c = bcCompare(e); return c.cls === "err" ? ["r", c.text] : ["o", st === "en_cours" ? "Traitement en cours" : "À facturer : " + c.text]; }
   if (ec > 0.02) return ["r", "Écart de " + eur(ec) + " entre BC et facture"];
   if (st === "facture_its") return ["o", e.motif || "Facturé dans ITS : dépôt Chorus à vérifier ou à faire"];
-  if (ec >= 0.005) return ["o", "Écart de " + eur(ec) + " entre BC et facture (arrondi ITS)"];
   if (e.certificat === false) return ["o", "Déposé : certificat à récupérer sur Chorus"];
-  if (e.motif) return ["o", e.motif];
-  return ["v", "Déposé sur Chorus, tout va bien"];
+  // déposé et vu sur Chorus (y compris avant l'appli) : vert ; un écart d'1 ou 2 centimes vient de l'arrondi ITS et Chorus l'a accepté
+  return ["v", "Déposé sur Chorus" + (e.chorus && e.chorus.avant ? " (avant l'appli)" : "") + ", tout va bien" + (ec >= 0.005 ? " · écart de " + eur(ec) + " avec le BC, arrondi ITS accepté par Chorus" : "")];
 }
 function regBody(r, dot){
   const e = r.e, out = [];
