@@ -217,6 +217,8 @@ body:not([data-group="achats"]) .tab-achats,body:not([data-tab="afaire"]) .tab-a
 .todo .go{color:var(--muted);font-size:14px;white-space:nowrap}
 .regbar{display:grid;grid-template-columns:1fr auto auto;gap:6px;margin:6px 0}.regbar input,.regbar select{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:inherit;min-width:0}
 @media (max-width:600px){.regbar{grid-template-columns:1fr 1fr}.regbar input{grid-column:1/-1}}
+.regbar.vr{grid-template-columns:repeat(4,minmax(0,1fr))}.regbar.vr #regQ{grid-column:1/-1}.regbar .rf{display:flex;align-items:center;gap:6px;font-size:.9em;color:var(--muted,inherit)}.regbar .rf input{flex:1;width:100%}
+@media (max-width:700px){.regbar.vr{grid-template-columns:1fr 1fr}.regbar.vr input#regQ{grid-column:1/-1}.regbar.vr input{grid-column:auto}}
 .reglist{display:flex;flex-direction:column;gap:4px}.reg{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
 .reg b{font-variant-numeric:tabular-nums}.reg .mt{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}.reg .sub{grid-column:1/-1;color:var(--muted);font-size:13px}.reg a{font-size:13px}
 details.reg{display:block;padding:0}details.reg summary{display:flex;align-items:center;gap:10px;padding:9px 10px;cursor:pointer;list-style:none}
@@ -462,14 +464,24 @@ body:not([data-tab="onedrive"]) .tab-onedrive,body:not([data-tab="gmail"]) .tab-
     <div class="tlist" id="bcDone"></div>
     <button class="btn ghost small" id="bcShowIgnored" type="button" hidden>Réafficher les BC ignorés</button>
     <div class="qhead"><div class="label" id="regTitle">Registre des bons de commande et factures</div><span class="hint" id="regCount"></span></div>
-    <div class="regbar" role="group" aria-labelledby="regTitle">
-      <input id="regQ" type="search" placeholder="N° de BC, n° de facture, devis, école, montant…" aria-label="Rechercher un BC ou une facture">
+    <div class="regbar vr" role="group" aria-labelledby="regTitle">
+      <input id="regQ" type="search" placeholder="N° BC, facture, devis, intervention, école, expéditeur, montant… (plusieurs mots)" aria-label="Rechercher un BC ou une facture">
       <select id="regSt" aria-label="Statut">
         <option value="">Tous les statuts</option><option value="afacturer">À facturer</option><option value="facture">Facturés, dépôt à faire</option><option value="depose">Déposés sur Chorus</option><option value="ignore">Ignorés</option>
       </select>
+      <select id="regPc" aria-label="Pièces et contrôles">
+        <option value="">Toutes les pièces</option><option value="avecfac">Avec facture</option><option value="sansfac">Sans facture</option><option value="ecart">Écart de montant BC / facture</option><option value="sansdevis">Sans devis trouvé</option><option value="sansbc">Sans PDF du BC</option><option value="dossier">Avec dossier</option><option value="illisible">BC illisible ou à plusieurs devis</option>
+      </select>
+      <select id="regSrc" aria-label="Provenance"><option value="">Toutes les provenances</option><option value="gmail">Reçus par Gmail</option><option value="outlook">Reçus par Outlook</option><option value="its">Vus seulement dans ITS</option></select>
+      <select id="regMois" aria-label="Mois"><option value="">Tous les mois</option></select>
+      <label class="rf">Du <input id="regDu" type="date" aria-label="Date de début"></label>
+      <label class="rf">Au <input id="regAu" type="date" aria-label="Date de fin"></label>
+      <input id="regMin" type="text" inputmode="decimal" placeholder="Montant min €" aria-label="Montant TTC minimum">
+      <input id="regMax" type="text" inputmode="decimal" placeholder="Montant max €" aria-label="Montant TTC maximum">
       <select id="regSort" aria-label="Trier par">
         <option value="date-">Date (récent d'abord)</option><option value="date+">Date (ancien d'abord)</option><option value="mt-">Montant (plus grand)</option><option value="mt+">Montant (plus petit)</option><option value="bc">N° de BC</option><option value="fac">N° de facture</option>
       </select>
+      <button class="btn ghost small" id="regReset" type="button" hidden>Effacer les filtres</button>
     </div>
     <div class="reglist" id="regList"></div>
   </section>
