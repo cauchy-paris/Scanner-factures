@@ -338,7 +338,7 @@ async function facturerServeur(e, step){
   return Object.assign(r, { facturePdf: b64Buf(r.facturePdf), devisPdf: r.devisPdf ? b64Buf(r.devisPdf) : null });
 }
 async function facturerSelection(){
-  const sel = [...document.querySelectorAll("#bcList input[data-bc]:checked")].map(i => bcLedger.bc[i.dataset.bc]).filter(Boolean);
+  const sel = [...document.querySelectorAll("#regList input[data-bc]:checked")].map(i => bcLedger.bc[i.dataset.bc]).filter(Boolean);
   if (!sel.length || bcBusy) return;
   if (!itsOk()) { alert("ITS n'est pas relié : enregistrez votre identifiant ITS dans ⚙ Configuration (ou, en secours, « Ouvrir ITS » puis le favori « Assistant ITS »)."); return; }
   const total = sel.reduce((s, e) => s + (e.ttc || 0), 0);
@@ -382,11 +382,10 @@ function bcCompare(e){
 }
 const ST = { nouveau: ["À facturer", "busy"], erreur: ["Erreur", "err"], en_cours: ["En cours…", "busy"], facture_its: ["Facturé dans ITS", "warn"], depose: ["Déposé sur Chorus", "ok"], range: ["Déposé et rangé", "ok"], ignore: ["Ignoré", ""] };
 function renderVentes(){
-  const box = $("bcList"); if (!box) return;
+  if (!$("regList")) return;
   const L = bcLedger ? Object.values(bcLedger.bc) : [];
   const todo = L.filter(e => ["nouveau", "erreur", "en_cours"].includes(e.statut || "nouveau")).sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const aDeposer = L.filter(e => e.statut === "facture_its");
-  const done = L.filter(e => ["depose", "range"].includes(e.statut)).sort((a, b) => String(b.maj).localeCompare(String(a.maj))).slice(0, 25);
   // tant qu'ITS n'a pas été lu, un BC reçu n'est pas forcément à facturer (il peut l'être déjà) : on dit « à vérifier »
   $("bcCount").textContent = bcLedger === null ? "…" : !todo.length ? "Aucun BC à facturer" : its.lu ? todo.length + " BC à facturer · " + eur(todo.reduce((s, e) => s + (e.ttc || 0), 0)) + " TTC" : todo.length + " BC reçu" + (todo.length > 1 ? "s" : "") + ", à comparer à ITS (relier ITS dans ⚙ Configuration)";
   const tv = $("tabVentesBadge"); if (tv) { tv.textContent = its.lu && todo.length || ""; tv.hidden = !(its.lu && todo.length); }
@@ -396,40 +395,6 @@ function renderVentes(){
   $("itsBackup").hidden = itsServeur();
   $("bcOutlook").hidden = outlookState !== "consent";
   $("bcScan").disabled = bcBusy;
-  box.textContent = "";
-  const row = (e, withBox) => {
-    const el = document.createElement("div"); el.className = "trow";
-    const top = document.createElement("div"); top.className = "ttop";
-    const lab = document.createElement("label"); lab.className = "bcsel";
-    const cmp = bcCompare(e);
-    if (withBox) { const cb = document.createElement("input"); cb.type = "checkbox"; cb.dataset.bc = e.bc; cb.checked = cmp.ok && (e.statut || "nouveau") === "nouveau"; cb.disabled = bcBusy || e.statut === "en_cours"; cb.onchange = updateGo; cb.setAttribute("aria-label", "Facturer le BC " + e.bc); lab.append(cb); }
-    const nm = document.createElement("span"); nm.className = "tname"; nm.textContent = "BC " + e.bc + " · " + ((its.devis[e.devisRef] && its.devis[e.devisRef].objet) || e.designation || "");
-    lab.append(nm); top.append(lab);
-
-    const chips = document.createElement("div"); chips.className = "row";
-    const st = ST[e.statut || "nouveau"] || [e.statut, ""];
-    chips.append(chip(st[0], st[1]), chip("BC " + eur(e.ttc) + " TTC"));
-    const d = its.devis[e.devisRef];
-    if (e.devisRef) chips.append(chip(e.devisRef + (d ? " · " + eur(d.ttc) : "")));
-    if (withBox) chips.append(chip(cmp.text, cmp.cls));
-    if (e.facture && e.facture.numero) chips.append(chip(e.facture.numero, "ok"));
-    if (["depose", "range"].includes(e.statut) && e.certificat === false) chips.append(chip("Certificat à récupérer sur Chorus", "warn"));
-    if (e.chorus && e.chorus.avant) chips.append(chip("Déposée avant l'appli"));
-    if (e.dossier && e.dossier.url) { const a = document.createElement("a"); a.href = e.dossier.url; a.target = "_blank"; a.rel = "noopener"; a.className = "pill"; a.textContent = "Dossier : " + e.dossier.lieu; chips.append(a); }
-    el.append(top, chips, pieceBar({ bc: e.pdf && e.pdf.url, devis: e.devisRef, fac: (e.facture && e.facture.numero) || ((its.factures[e.bc] || [])[0] || {}).numero, objet: (its.devis[e.devisRef] || {}).objet }));
-    if (e.motif) el.append(motifLine(e.motif));
-    const acts = document.createElement("div"); acts.className = "row";
-    if (e.statut === "facture_its") acts.append(mkBtn("Déposer sur Chorus", () => deposerSeul(e), bcBusy));
-    if (["nouveau", "erreur", "facture_its"].includes(e.statut || "nouveau")) acts.append(mkBtn("Ignorer", async () => { if (!confirm("Ignorer le BC " + e.bc + " ? Il reste dans le registre et peut être réaffiché.")) return; setBc(e.bc, { statut: "ignore", avant: e.statut || "nouveau" }); renderVentes(); await saveBcLedger(); }, bcBusy));
-    if (acts.childNodes.length) el.append(acts);
-    return el;
-  };
-  if (!todo.length && !aDeposer.length) { const p = document.createElement("div"); p.className = "hint"; p.textContent = bcLedger === null ? "Chargement…" : "Rien à facturer pour l'instant. Les BC reçus par mail apparaissent ici automatiquement."; box.append(p); }
-  for (const e of todo) box.append(row(e, true));
-  if (aDeposer.length) { const h = document.createElement("div"); h.className = "label"; h.textContent = "Facturés dans ITS, dépôt Chorus à vérifier ou à faire"; box.append(h); for (const e of aDeposer) box.append(row(e, false)); }
-  const hist = $("bcDone"); hist.textContent = "";
-  for (const e of done) hist.append(row(e, false));
-  if (!done.length) { const p = document.createElement("div"); p.className = "hint"; p.textContent = "Aucune facture déposée depuis l'appli pour l'instant."; hist.append(p); }
   const ign = L.filter(e => e.statut === "ignore");
   $("bcShowIgnored").hidden = !ign.length; $("bcShowIgnored").textContent = "Réafficher les BC ignorés (" + ign.length + ")";
   $("bcLog").textContent = bcProgress.slice(0, 12).join("\n");
@@ -493,6 +458,52 @@ function fillRegMois(all){
   for (const m of ms) sel.append(new Option(new Date(m + "-15").toLocaleDateString("fr-FR", { month: "long", year: "numeric" }), m));
   sel.value = ms.includes(cur) ? cur : "";
 }
+
+/* ---------- Ligne du registre : pastille, case à cocher, détail ---------- */
+const bcChoice = {};   // cases cochées ou décochées à la main (gardées quand la liste se redessine)
+function ecartFac(r){ return r.fac && r.facTtc != null && r.ttc != null ? Math.round(Math.abs(r.facTtc - r.ttc) * 100) / 100 : 0; }
+function regDot(r){
+  const e = r.e, ec = ecartFac(r);
+  if (!e) return ec > 0.02 ? ["r", "Écart de " + eur(ec) + " entre BC et facture"] : ["v", "Facture ITS, déposée avant l'appli"];
+  const st = e.statut || "nouveau";
+  if (st === "ignore") return ["g", "BC ignoré"];
+  if (st === "erreur") return ["r", "Erreur : " + (e.motif || "voir le détail")];
+  if (st === "nouveau" || st === "en_cours") { const c = bcCompare(e); return c.cls === "err" ? ["r", c.text] : ["o", st === "en_cours" ? "Traitement en cours" : "À facturer : " + c.text]; }
+  if (ec > 0.02) return ["r", "Écart de " + eur(ec) + " entre BC et facture"];
+  if (st === "facture_its") return ["o", e.motif || "Facturé dans ITS : dépôt Chorus à vérifier ou à faire"];
+  if (ec >= 0.005) return ["o", "Écart de " + eur(ec) + " entre BC et facture (arrondi ITS)"];
+  if (e.certificat === false) return ["o", "Déposé : certificat à récupérer sur Chorus"];
+  if (e.motif) return ["o", e.motif];
+  return ["v", "Déposé sur Chorus, tout va bien"];
+}
+function regBody(r, dot){
+  const e = r.e, out = [];
+  const why = document.createElement("div"); why.className = "motif"; why.append(Object.assign(document.createElement("span"), { className: "dot " + dot[0] }), " " + dot[1]); out.push(why);
+  const chips = document.createElement("div"); chips.className = "row";
+  const st = e ? (ST[e.statut || "nouveau"] || [e.statut, ""]) : ["Facture ITS", "ok"];
+  chips.append(chip(st[0], st[1]));
+  if (r.date) chips.append(chip(new Date(r.date + "T12:00").toLocaleDateString("fr-FR")));
+  if (r.ttc != null) chips.append(chip("BC " + eur(r.ttc) + " TTC"));
+  if (r.fac && r.facTtc != null) chips.append(chip(r.fac + " · " + eur(r.facTtc), ecartFac(r) >= 0.005 ? "warn" : "ok"));
+  const d = its.devis[r.devis];
+  if (r.devis) chips.append(chip(r.devis + (d ? " · " + eur(d.ttc) : "")));
+  if (e && ["nouveau", "erreur", "en_cours"].includes(e.statut || "nouveau")) { const c = bcCompare(e); chips.append(chip(c.text, c.cls)); }
+  if (e && ["depose", "range"].includes(e.statut) && e.certificat === false) chips.append(chip("Certificat à récupérer sur Chorus", "warn"));
+  if (e && e.chorus && e.chorus.avant) chips.append(chip("Déposée avant l'appli"));
+  if (e && e.chorus && e.chorus.numero) chips.append(chip("Chorus " + e.chorus.numero));
+  if (e && e.dossier && e.dossier.url) { const a = document.createElement("a"); a.href = e.dossier.url; a.target = "_blank"; a.rel = "noopener"; a.className = "pill"; a.textContent = "Dossier : " + (e.dossier.lieu || "ouvrir"); chips.append(a); }
+  out.push(chips);
+  if (r.objet) { const o = document.createElement("div"); o.className = "sub"; o.textContent = r.objet; out.push(o); }
+  if (e && e.motif && e.motif !== dot[1] && !dot[1].endsWith(e.motif)) out.push(motifLine(e.motif));
+  out.push(pieceBar({ bc: r.pdf, devis: r.devis, fac: r.fac, objet: r.objet }));
+  if (e) {
+    const acts = document.createElement("div"); acts.className = "row";
+    if (e.statut === "facture_its") acts.append(mkBtn("Déposer sur Chorus", () => deposerSeul(e), bcBusy));
+    if (["nouveau", "erreur", "facture_its"].includes(e.statut || "nouveau")) acts.append(mkBtn("Ignorer", async () => { if (!confirm("Ignorer le BC " + e.bc + " ? Il reste dans le registre et peut être réaffiché.")) return; setBc(e.bc, { statut: "ignore", avant: e.statut || "nouveau" }); renderVentes(); await saveBcLedger(); }, bcBusy));
+    if (acts.childNodes.length) out.push(acts);
+  }
+  return out;
+}
 /* ---------- Registre : tous les BC et leurs factures, avec recherche, filtre et tri ---------- */
 function regRows(){
   const rows = [], seen = new Set();
@@ -503,11 +514,11 @@ function regRows(){
     rows.push({ bc: e.bc, date: e.date || "", ttc: e.ttc, devis: e.devisRef || "", objet: (d && d.objet) || e.designation || "", fac: f.numero || ((its.factures[e.bc] || [])[0] || {}).numero || "",
       facTtc: f.ttc, grp: ["nouveau", "erreur", "en_cours"].includes(st) ? "afacturer" : st === "facture_its" ? "facture" : ["depose", "range"].includes(st) ? "depose" : st === "ignore" ? "ignore" : "", st, pdf: e.pdf && e.pdf.url, dossier: e.dossier && e.dossier.url,
       src: [...new Set((e.sources || []).map(x => x.type).filter(Boolean))], extra: [(e.sources || []).map(x => [x.de, x.objet, x.fichier].join(" ")).join(" "), e.marche, e.designation, e.motif, e.chorus && e.chorus.numero, e.dossier && e.dossier.nom, f.date].join(" "),
-      illisible: !!e.illisible, multi: !!(e.devisMultiples && e.devisMultiples.length) });
+      illisible: !!e.illisible, multi: !!(e.devisMultiples && e.devisMultiples.length), e });
   }
   // factures ITS portant un n° de BC que le registre ne connaît pas (facturées avant l'appli)
   for (const [bc, list] of Object.entries(its.factures || {})) if (!seen.has(bc)) for (const f of list)
-    rows.push({ bc, date: String(f.date || "").split("/").reverse().join("-"), ttc: f.ttc, devis: "", objet: "", fac: f.numero, facTtc: f.ttc, grp: "depose", st: "its", pdf: "", dossier: "", src: ["its"], extra: "" });
+    rows.push({ bc, date: String(f.date || "").split("/").reverse().join("-"), ttc: f.ttc, devis: "", objet: "", fac: f.numero, facTtc: f.ttc, grp: "depose", st: "its", pdf: "", dossier: "", src: ["its"], extra: "", e: null });
   return rows;
 }
 const REG_ST = { afacturer: ["À facturer", "busy"], facture: ["Facturé, dépôt à faire", "warn"], depose: ["Facturé", "ok"], ignore: ["Ignoré", ""] };
@@ -515,14 +526,14 @@ function renderRegistre(){
   const box = $("regList"); if (!box) return;
   const norm = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const q = norm($("regQ").value).trim(), stf = $("regSt").value, sort = $("regSort").value;
-  const mois = $("regMois").value, du = $("regDu").value, au = $("regAu").value, src = $("regSrc").value, pc = $("regPc").value;
+  const mois = $("regMois").value, du = $("regDu").value, au = $("regAu").value, src = $("regSrc").value, pc = $("regPc").value, dotf = $("regDot").value;
   const mtMin = parseFloat(String($("regMin").value).replace(",", ".")), mtMax = parseFloat(String($("regMax").value).replace(",", "."));
   const ecart = r => r.fac && r.facTtc != null && r.ttc != null && Math.abs(r.facTtc - r.ttc) >= 0.005;
   // plusieurs mots = tous doivent se trouver (dans n'importe quel champ) ; un nombre cherche aussi dans les montants
   const mots = q.split(/\s+/).filter(Boolean);
   const motOk = (r, txt, m) => { const mn = m.replace(",", "."); return txt.includes(m) || (/^\d+([.]\d{1,2})?$/.test(mn) && [r.ttc, r.facTtc].some(v => v != null && String((+v).toFixed(2)).startsWith(mn))); };
   const PC = { avecfac: r => !!r.fac, sansfac: r => !r.fac, ecart, sansdevis: r => !r.devis, sansbc: r => !r.pdf, dossier: r => !!r.dossier, illisible: r => r.illisible || r.multi };
-  const all = regRows();
+  const all = regRows(); for (const r of all) r.dot = regDot(r);
   fillRegMois(all);
   let rows = all.filter(r => {
     if (stf && r.grp !== stf) return false;
@@ -531,6 +542,7 @@ function renderRegistre(){
     if (au && (!r.date || r.date > au)) return false;
     if (src && !(r.src || []).includes(src)) return false;
     if (pc && !PC[pc](r)) return false;
+    if (dotf && r.dot[0] !== dotf) return false;
     const mt = r.ttc != null ? +r.ttc : r.facTtc != null ? +r.facTtc : null;
     if (!isNaN(mtMin) && (mt == null || mt < mtMin - 0.004)) return false;
     if (!isNaN(mtMax) && (mt == null || mt > mtMax + 0.004)) return false;
@@ -538,41 +550,47 @@ function renderRegistre(){
     const txt = norm([r.bc, r.fac, r.devis, r.objet, r.date, r.date.split("-").reverse().join("/"), (REG_ST[r.grp] || [r.st])[0], r.extra].join(" "));
     return mots.every(m => motOk(r, txt, m));
   });
-  const nf = [mois, du, au, src, pc, $("regMin").value, $("regMax").value, stf, q].filter(Boolean).length;
+  const nf = [dotf, mois, du, au, src, pc, $("regMin").value, $("regMax").value, stf, q].filter(Boolean).length;
   $("regReset").hidden = !nf;
   const num = s => +String(s || "").replace(/\D/g, "") || 0;
-  const cmp = { "date-": (a, b) => b.date.localeCompare(a.date), "date+": (a, b) => a.date.localeCompare(b.date), "mt-": (a, b) => (b.ttc || 0) - (a.ttc || 0), "mt+": (a, b) => (a.ttc || 0) - (b.ttc || 0), bc: (a, b) => num(a.bc) - num(b.bc), fac: (a, b) => num(b.fac) - num(a.fac) }[sort];
+  const RANG = { r: 0, o: 1, v: 2, g: 3 };
+  const cmp = { prio: (a, b) => RANG[a.dot[0]] - RANG[b.dot[0]] || b.date.localeCompare(a.date), "date-": (a, b) => b.date.localeCompare(a.date), "date+": (a, b) => a.date.localeCompare(b.date), "mt-": (a, b) => (b.ttc || 0) - (a.ttc || 0), "mt+": (a, b) => (a.ttc || 0) - (b.ttc || 0), bc: (a, b) => num(a.bc) - num(b.bc), fac: (a, b) => num(b.fac) - num(a.fac) }[sort];
   rows.sort(cmp);
   $("regCount").textContent = rows.length + " ligne" + (rows.length > 1 ? "s" : "") + " · " + eur(rows.reduce((s, r) => s + (+r.ttc || 0), 0)) + " TTC";
   box.textContent = "";
   for (const r of rows.slice(0, 150)) {
-    const head = [Object.assign(document.createElement("b"), { textContent: "BC " + r.bc })];
-    if (r.fac) head.push(" → ", Object.assign(document.createElement("b"), { textContent: r.fac }));
-    const st = REG_ST[r.grp] || [r.st, ""]; head.push(" ", chip(st[0], st[1]));
-    const sub = document.createElement("div"); sub.className = "sub";
-    sub.textContent = [r.date ? new Date(r.date + "T12:00").toLocaleDateString("fr-FR") : "", r.devis, r.objet, r.facTtc != null && r.ttc != null && Math.abs(r.facTtc - r.ttc) >= 0.005 ? "facture " + eur(r.facTtc) : ""].filter(Boolean).join(" · ");
-    if (r.dossier) { sub.append(" "); const l = document.createElement("a"); l.href = r.dossier; l.target = "_blank"; l.rel = "noopener"; l.textContent = "Dossier"; sub.append(l); }
-    box.append(regItem("v:" + r.bc + ":" + r.fac, head, r.ttc != null ? eur(r.ttc) : "", [sub, pieceBar({ bc: r.pdf, devis: r.devis, fac: r.fac, objet: r.objet })]));
+    const head = [];
+    if (r.e && ["nouveau", "erreur"].includes(r.e.statut || "nouveau")) {
+      const c = bcCompare(r.e), cb = document.createElement("input"); cb.type = "checkbox"; cb.dataset.bc = r.bc;
+      cb.checked = r.bc in bcChoice ? bcChoice[r.bc] : c.ok && (r.e.statut || "nouveau") === "nouveau"; cb.disabled = bcBusy;
+      cb.setAttribute("aria-label", "Facturer le BC " + r.bc); cb.title = "Cocher pour facturer et déposer";
+      cb.onclick = ev => ev.stopPropagation(); cb.onchange = () => { bcChoice[r.bc] = cb.checked; updateGo(); };
+      head.push(cb, " ");
+    }
+    const dt = document.createElement("span"); dt.className = "dot " + r.dot[0]; dt.title = r.dot[1]; dt.setAttribute("role", "img"); dt.setAttribute("aria-label", r.dot[1]);
+    head.push(dt, " ", r.fac ? Object.assign(document.createElement("b"), { textContent: r.fac }) : Object.assign(document.createElement("span"), { className: "nf", textContent: "Non facturé" }), " · BC " + r.bc);
+    box.append(regItem("v:" + r.bc + ":" + r.fac, head, r.ttc != null ? eur(r.ttc) : r.facTtc != null ? eur(r.facTtc) : "", regBody(r, r.dot)));
   }
   if (rows.length > 150) { const p = document.createElement("div"); p.className = "hint"; p.textContent = "150 premières lignes affichées : précisez la recherche."; box.append(p); }
   if (!rows.length) { const p = document.createElement("div"); p.className = "hint"; p.textContent = bcLedger === null ? "Chargement…" : "Aucun résultat."; box.append(p); }
+  updateGo();
 }
 function updateGo(){
-  const n = document.querySelectorAll("#bcList input[data-bc]:checked").length;
+  const n = document.querySelectorAll("#regList input[data-bc]:checked").length;
   const b = $("bcGo"); if (!b) return;
   b.disabled = !n || bcBusy || !itsOk();
   b.textContent = bcBusy ? "Traitement en cours…" : "Facturer et déposer sur Chorus" + (n ? " (" + n + ")" : "");
 }
 function initVentes(){
-  if (!$("bcList")) return;
+  if (!$("regList")) return;
   $("itsOpen").onclick = openIts;
   $("itsBookmark").href = BOOKMARKLET;
   $("itsBookmark").onclick = ev => { ev.preventDefault(); alert("Glissez ce bouton dans la barre des favoris de Chrome (une seule fois). Ensuite, dans l'onglet ITS ouvert par Scanner, cliquez sur ce favori."); };
   $("bcScan").onclick = () => detectBc(true);
   $("bcGo").onclick = facturerSelection;
   for (const id of ["regQ", "regMin", "regMax"]) $(id).oninput = renderRegistre;
-  for (const id of ["regSt", "regSort", "regMois", "regDu", "regAu", "regSrc", "regPc"]) $(id).onchange = renderRegistre;
-  $("regReset").onclick = () => { for (const id of ["regQ", "regMin", "regMax", "regSt", "regMois", "regDu", "regAu", "regSrc", "regPc"]) $(id).value = ""; renderRegistre(); };   // pas de « change » sur la recherche : il redessinerait la liste au moment du clic
+  for (const id of ["regDot", "regSt", "regSort", "regMois", "regDu", "regAu", "regSrc", "regPc"]) $(id).onchange = renderRegistre;
+  $("regReset").onclick = () => { for (const id of ["regQ", "regMin", "regMax", "regDot", "regSt", "regMois", "regDu", "regAu", "regSrc", "regPc"]) $(id).value = ""; renderRegistre(); };   // pas de « change » sur la recherche : il redessinerait la liste au moment du clic
   $("bcOutlook").onclick = allowOutlook;
   $("bcChorus").href = CHORUS_URL;
   $("bcShowIgnored").onclick = async () => { for (const e of Object.values(bcLedger.bc)) if (e.statut === "ignore") setBc(e.bc, { statut: e.avant || "nouveau" }); renderVentes(); await saveBcLedger(); };

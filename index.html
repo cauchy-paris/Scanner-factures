@@ -224,6 +224,12 @@ body:not([data-group="achats"]) .tab-achats,body:not([data-tab="afaire"]) .tab-a
 details.reg{display:block;padding:0}details.reg summary{display:flex;align-items:center;gap:10px;padding:9px 10px;cursor:pointer;list-style:none}
 details.reg summary::-webkit-details-marker{display:none}details.reg summary::after{content:"›";color:var(--muted);font-size:20px;line-height:1;transition:transform .15s}
 details.reg[open] summary::after{transform:rotate(90deg)}details.reg summary:hover{background:var(--accent-soft);border-radius:10px}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;flex:none;vertical-align:-1px;background:var(--muted)}.dot.v{background:#1f9d55}.dot.o{background:#f08c00}.dot.r{background:#d92d20}.dot.g{background:#b8bcc4}
+.vbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 2px}.vbar .ibcount{flex:1;min-width:160px;font-weight:600}
+details.reg summary .bcsel{display:flex;align-items:center}details.reg summary input[type=checkbox]{width:18px;height:18px;margin:0}
+details.reg .rh .nf{color:var(--muted);font-weight:500}
+details.vset{margin-top:14px;border-top:1px solid var(--line);padding-top:8px}details.vset summary{cursor:pointer;display:flex;align-items:center;gap:8px;flex-wrap:wrap}details.vset[open]>*:not(summary){margin-top:8px}
+.regbar.vr.vr5{grid-template-columns:repeat(5,minmax(0,1fr))}@media (max-width:700px){.regbar.vr.vr5{grid-template-columns:1fr 1fr}}
 details.reg .rh{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}details.reg .rb{padding:0 10px 10px;display:flex;flex-direction:column;gap:6px}
 .piece.off{opacity:.55}
 .pieces{gap:6px;flex-wrap:wrap;margin-top:4px}.piece{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:5px 10px;border:1px solid var(--line)!important;border-radius:8px}
@@ -433,20 +439,41 @@ body:not([data-tab="onedrive"]) .tab-onedrive,body:not([data-tab="gmail"]) .tab-
     <div class="tlist" id="mailList"></div>
   </section>
 
-  <section class="track tab-ventes" id="ventesBox" hidden aria-labelledby="bcTitle">
-    <div class="inbox">
-      <div class="ibtop">
-        <div class="info">
-          <div class="label" id="bcTitle">Bons de commande à facturer</div>
-          <div class="ibcount" id="bcCount">…</div>
-        </div>
-        <button class="btn ghost small" id="bcScan" type="button">Chercher les nouveaux BC</button>
-      </div>
-      <div class="hint" id="bcMsg">Les BC reçus par mail (Gmail, et Outlook si autorisé) sont cherchés à l'ouverture de l'appli et avec ce bouton.</div>
+  <section class="track tab-ventes" id="ventesBox" hidden aria-labelledby="regTitle">
+    <div class="qhead"><div class="label" id="regTitle">Ventes : bons de commande et factures</div><span class="hint" id="regCount"></span></div>
+    <div class="regbar vr vr5" role="group" aria-labelledby="regTitle">
+      <input id="regQ" type="search" placeholder="N° BC, facture, devis, intervention, école, expéditeur, montant… (plusieurs mots)" aria-label="Rechercher un BC ou une facture">
+      <select id="regSt" aria-label="Statut">
+        <option value="">Statut : tous</option><option value="afacturer">À facturer</option><option value="facture">Facturés, dépôt à faire</option><option value="depose">Déposés sur Chorus</option><option value="ignore">Ignorés</option>
+      </select>
+      <select id="regPc" aria-label="Pièces et contrôles">
+        <option value="">Pièces : toutes</option><option value="avecfac">Avec facture</option><option value="sansfac">Sans facture</option><option value="ecart">Écart de montant BC / facture</option><option value="sansdevis">Sans devis trouvé</option><option value="sansbc">Sans PDF du BC</option><option value="dossier">Avec dossier</option><option value="illisible">BC illisible ou à plusieurs devis</option>
+      </select>
+      <select id="regDot" aria-label="Pastille"><option value="">Pastille : toutes</option><option value="r">● Rouge : problème</option><option value="o">● Orange : à vérifier ou à faire</option><option value="v">● Vert : déposé, tout va bien</option></select>
+      <select id="regSrc" aria-label="Provenance"><option value="">Provenance</option><option value="gmail">Reçus par Gmail</option><option value="outlook">Reçus par Outlook</option><option value="its">Vus seulement dans ITS</option></select>
+      <select id="regMois" aria-label="Mois"><option value="">Mois : tous</option></select>
+      <label class="rf">Du <input id="regDu" type="date" aria-label="Date de début"></label>
+      <label class="rf">Au <input id="regAu" type="date" aria-label="Date de fin"></label>
+      <input id="regMin" type="text" inputmode="decimal" placeholder="Montant min €" aria-label="Montant TTC minimum">
+      <input id="regMax" type="text" inputmode="decimal" placeholder="Montant max €" aria-label="Montant TTC maximum">
+      <select id="regSort" aria-label="Trier par">
+        <option value="prio">Tri : problèmes d'abord</option><option value="date-">Date (récent d'abord)</option><option value="date+">Date (ancien d'abord)</option><option value="mt-">Montant (plus grand)</option><option value="mt+">Montant (plus petit)</option><option value="bc">N° de BC</option><option value="fac">N° de facture</option>
+      </select>
+      <button class="btn ghost small" id="regReset" type="button" hidden>Effacer les filtres</button>
+    </div>
+    <div class="vbar">
+      <div class="ibcount" id="bcCount">…</div>
+      <button class="btn ghost small" id="bcScan" type="button">Chercher les nouveaux BC</button>
+      <button class="btn primary" id="bcGo" type="button" disabled>Facturer et déposer sur Chorus</button>
+    </div>
+    <div class="hint">Cochez les BC à facturer (ligne dépliée pour contrôler), puis « Facturer et déposer » : facture ITS, dossier, dépôt Chorus avec contrôle anti-doublon. Rien ne part sur Chorus sans ce clic. <span class="dot v"></span> déposé, tout va bien · <span class="dot o"></span> à vérifier ou à faire · <span class="dot r"></span> problème</div>
+    <div class="bclog" id="bcLog" hidden></div>
+    <div class="reglist" id="regList"></div>
+    <button class="btn ghost small" id="bcShowIgnored" type="button" hidden>Réafficher les BC ignorés</button>
+    <details class="vset">
+      <summary><span class="label">Liaisons : ITS, Outlook, Chorus</span> <span class="pill" id="itsState">ITS…</span></summary>
+      <div class="hint" id="bcMsg">Les BC reçus par mail (Gmail, et Outlook si autorisé) sont cherchés à l'ouverture de l'appli et avec « Chercher les nouveaux BC ».</div>
       <button class="btn small" id="bcOutlook" type="button" hidden>Autoriser la lecture d'Outlook</button>
-      <div class="row" style="align-items:center;flex-wrap:wrap;gap:8px">
-        <span class="pill" id="itsState">ITS…</span>
-      </div>
       <div id="itsBackup">
         <div class="hint">Le plus simple : enregistrez votre identifiant ITS dans « ⚙ Configuration ». Le serveur lit alors ITS et crée les factures lui-même, sans onglet ouvert ni PC allumé. En secours, ITS peut se piloter dans le navigateur : « Ouvrir ITS », puis dans l'onglet ITS cliquez sur le favori « Assistant ITS » (à glisser une fois dans la barre des favoris de Chrome).</div>
         <div class="row" style="align-items:center;flex-wrap:wrap;gap:8px">
@@ -454,36 +481,8 @@ body:not([data-tab="onedrive"]) .tab-onedrive,body:not([data-tab="gmail"]) .tab-
           <a class="btn small bmk" id="itsBookmark" href="#" title="À glisser dans la barre des favoris">Assistant ITS</a>
         </div>
       </div>
-      <div class="tlist" id="bcList"></div>
-      <button class="btn primary bigrun" id="bcGo" type="button" disabled>Facturer et déposer sur Chorus</button>
-      <div class="hint">En cliquant, vous validez les montants cochés. Pour chaque BC : facture créée dans ITS, dossier « F-AAAA-NNN - objet » dans Facture/A envoyer (facture, devis, BC), dépôt sur Chorus Pro (contrôle anti-doublon), puis dossier rangé dans « En attente de paiement ». Rien ne part sur Chorus sans ce clic.</div>
-      <div class="bclog" id="bcLog" hidden></div>
-    </div>
-    <div class="qhead"><div class="label">Factures déposées depuis l'appli</div><a class="btn ghost small" id="bcChorus" href="#" target="_blank" rel="noopener">Chorus Pro</a></div>
-    <div class="hint">Le certificat de dépôt ne s'obtient que sur le site Chorus Pro.</div>
-    <div class="tlist" id="bcDone"></div>
-    <button class="btn ghost small" id="bcShowIgnored" type="button" hidden>Réafficher les BC ignorés</button>
-    <div class="qhead"><div class="label" id="regTitle">Registre des bons de commande et factures</div><span class="hint" id="regCount"></span></div>
-    <div class="regbar vr" role="group" aria-labelledby="regTitle">
-      <input id="regQ" type="search" placeholder="N° BC, facture, devis, intervention, école, expéditeur, montant… (plusieurs mots)" aria-label="Rechercher un BC ou une facture">
-      <select id="regSt" aria-label="Statut">
-        <option value="">Tous les statuts</option><option value="afacturer">À facturer</option><option value="facture">Facturés, dépôt à faire</option><option value="depose">Déposés sur Chorus</option><option value="ignore">Ignorés</option>
-      </select>
-      <select id="regPc" aria-label="Pièces et contrôles">
-        <option value="">Toutes les pièces</option><option value="avecfac">Avec facture</option><option value="sansfac">Sans facture</option><option value="ecart">Écart de montant BC / facture</option><option value="sansdevis">Sans devis trouvé</option><option value="sansbc">Sans PDF du BC</option><option value="dossier">Avec dossier</option><option value="illisible">BC illisible ou à plusieurs devis</option>
-      </select>
-      <select id="regSrc" aria-label="Provenance"><option value="">Toutes les provenances</option><option value="gmail">Reçus par Gmail</option><option value="outlook">Reçus par Outlook</option><option value="its">Vus seulement dans ITS</option></select>
-      <select id="regMois" aria-label="Mois"><option value="">Tous les mois</option></select>
-      <label class="rf">Du <input id="regDu" type="date" aria-label="Date de début"></label>
-      <label class="rf">Au <input id="regAu" type="date" aria-label="Date de fin"></label>
-      <input id="regMin" type="text" inputmode="decimal" placeholder="Montant min €" aria-label="Montant TTC minimum">
-      <input id="regMax" type="text" inputmode="decimal" placeholder="Montant max €" aria-label="Montant TTC maximum">
-      <select id="regSort" aria-label="Trier par">
-        <option value="date-">Date (récent d'abord)</option><option value="date+">Date (ancien d'abord)</option><option value="mt-">Montant (plus grand)</option><option value="mt+">Montant (plus petit)</option><option value="bc">N° de BC</option><option value="fac">N° de facture</option>
-      </select>
-      <button class="btn ghost small" id="regReset" type="button" hidden>Effacer les filtres</button>
-    </div>
-    <div class="reglist" id="regList"></div>
+      <div class="row" style="align-items:center;gap:8px"><a class="btn ghost small" id="bcChorus" href="#" target="_blank" rel="noopener">Chorus Pro</a><span class="hint">Le certificat de dépôt ne s'obtient que sur le site Chorus Pro.</span></div>
+    </details>
   </section>
 
   <div class="actions tab-photos">
