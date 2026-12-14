@@ -110,8 +110,7 @@ function accueilItems(){
     add("Ventes", { n: bc.length, t: lu || !bc.length ? "BC à facturer" : "BC reçus à comparer à ITS", d: !bc.length ? "Aucun bon de commande en attente" : eur(bc.reduce((s, e) => s + (e.ttc || 0), 0)) + " TTC" + (lu ? " · facture ITS puis dépôt Chorus" : " · peut-être déjà facturés (ITS non relié)"), det: bc.map(e => ({ a: "BC " + e.bc + (e.designation ? " · " + e.designation : ""), v: eur(e.ttc), m: e.statut === "erreur" ? (e.motif || "Erreur") : "" })), tab: "ventes", go: "Ventes", cls: lu ? "warn" : "", info: !lu });
     const dep = L.filter(e => e.statut === "facture_its");
     if (dep.length) add("Ventes", { n: dep.length, t: "Factures ITS à déposer sur Chorus", d: eur(dep.reduce((s, e) => s + (e.ttc || 0), 0)) + " TTC", det: dep.map(e => ({ a: ((e.facture && e.facture.numero) || "?") + " · BC " + e.bc, v: eur(e.ttc), m: "" })), tab: "ventes", go: "Ventes", cls: "warn" });
-    const cert = L.filter(e => ["depose", "range"].includes(e.statut) && e.certificat === false);
-    if (cert.length) add("Ventes", { n: cert.length, t: "Certificats Chorus à récupérer", d: "Sur le site Chorus uniquement", det: cert.map(e => ({ a: ((e.facture && e.facture.numero) || "?") + " · BC " + e.bc, v: "", m: "" })), href: "https://portail.chorus-pro.gouv.fr/", go: "Chorus", cls: "warn" });
+    // certificat de dépôt : pas une tâche (choix de Farid du 14/12), récupéré plus tard sur le site Chorus
   }
   return groups;
 }
