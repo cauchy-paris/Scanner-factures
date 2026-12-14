@@ -494,7 +494,8 @@ function regBody(r, dot){
   const chips = document.createElement("div"); chips.className = "row";
   const st = e ? (ST[e.statut || "nouveau"] || [e.statut, ""]) : ["Facture ITS", "ok"];
   chips.append(chip(st[0], st[1]));
-  if (r.date) chips.append(chip(new Date(r.date + "T12:00").toLocaleDateString("fr-FR")));
+  if (r.dfac) chips.append(chip("Facture du " + new Date(r.dfac + "T12:00").toLocaleDateString("fr-FR")));
+  if (r.date && r.e) chips.append(chip("BC du " + new Date(r.date + "T12:00").toLocaleDateString("fr-FR")));
   if (r.ttc != null) chips.append(chip("BC " + eur(r.ttc) + " TTC"));
   if (r.fac && r.facTtc != null) chips.append(chip(r.fac + " · " + eur(r.facTtc), ecartFac(r) >= 0.005 ? "warn" : "ok"));
   const d = its.devis[r.devis];
@@ -530,11 +531,11 @@ function regRows(){
     rows.push({ bc: e.bc, date: e.date || "", ttc: e.ttc, devis: e.devisRef || "", objet: (d && d.objet) || e.designation || "", fac: f.numero || ((its.factures[e.bc] || [])[0] || {}).numero || "",
       facTtc: f.ttc, grp: ["nouveau", "erreur", "en_cours"].includes(st) ? "afacturer" : st === "facture_its" ? "facture" : ["depose", "range"].includes(st) ? "depose" : st === "ignore" ? "ignore" : "", st, pdf: e.pdf && e.pdf.url, dossier: e.dossier && e.dossier.url,
       src: [...new Set((e.sources || []).map(x => x.type).filter(Boolean))], extra: [(e.sources || []).map(x => [x.de, x.objet, x.fichier].join(" ")).join(" "), e.marche, e.designation, e.motif, e.chorus && e.chorus.numero, e.dossier && e.dossier.nom, f.date].join(" "),
-      illisible: !!e.illisible, multi: !!(e.devisMultiples && e.devisMultiples.length), e });
+      illisible: !!e.illisible, multi: !!(e.devisMultiples && e.devisMultiples.length), e, dfac: /^\d{4}-\d{2}-\d{2}/.test(f.date || "") ? String(f.date).slice(0, 10) : "" });
   }
   // factures ITS portant un n° de BC que le registre ne connaît pas (facturées avant l'appli)
   for (const [bc, list] of Object.entries(its.factures || {})) if (!seen.has(bc)) for (const f of list)
-    rows.push({ bc, date: String(f.date || "").split("/").reverse().join("-"), ttc: f.ttc, devis: "", objet: "", fac: f.numero, facTtc: f.ttc, grp: "depose", st: "its", pdf: "", dossier: "", src: ["its"], extra: "", e: null });
+    rows.push({ bc, date: String(f.date || "").split("/").reverse().join("-"), ttc: f.ttc, devis: "", objet: "", fac: f.numero, facTtc: f.ttc, grp: "depose", st: "its", pdf: "", dossier: "", src: ["its"], extra: "", e: null, dfac: String(f.date || "").split("/").reverse().join("-") });
   return rows;
 }
 const REG_ST = { afacturer: ["À facturer", "busy"], facture: ["Facturé, dépôt à faire", "warn"], depose: ["Traitée", "ok"], ignore: ["Ignoré", ""] };
@@ -570,7 +571,9 @@ function renderRegistre(){
   $("regReset").hidden = !nf;
   const num = s => +String(s || "").replace(/\D/g, "") || 0;
   const RANG = { r: 0, o: 1, v: 2, g: 3 };
-  const cmp = { prio: (a, b) => RANG[a.dot[0]] - RANG[b.dot[0]] || b.date.localeCompare(a.date), "date-": (a, b) => b.date.localeCompare(a.date), "date+": (a, b) => a.date.localeCompare(b.date), "mt-": (a, b) => (b.ttc || 0) - (a.ttc || 0), "mt+": (a, b) => (a.ttc || 0) - (b.ttc || 0), bc: (a, b) => num(a.bc) - num(b.bc), fac: (a, b) => num(b.fac) - num(a.fac) }[sort];
+  // tri par date : celle de la facture (la plus récente d'abord), sinon celle du BC ; à date égale, n° de facture décroissant
+  const dk = r => r.dfac || r.date, byD = (a, b) => dk(b).localeCompare(dk(a)) || num(b.fac) - num(a.fac);
+  const cmp = { prio: (a, b) => RANG[a.dot[0]] - RANG[b.dot[0]] || byD(a, b), "date-": byD, "date+": (a, b) => byD(b, a), "mt-": (a, b) => (b.ttc || 0) - (a.ttc || 0), "mt+": (a, b) => (a.ttc || 0) - (b.ttc || 0), bc: (a, b) => num(a.bc) - num(b.bc), fac: (a, b) => num(b.fac) - num(a.fac) }[sort];
   rows.sort(cmp);
   $("regCount").textContent = rows.length + " ligne" + (rows.length > 1 ? "s" : "") + " · " + eur(rows.reduce((s, r) => s + (+r.ttc || 0), 0)) + " TTC";
   box.textContent = "";
