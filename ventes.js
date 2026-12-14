@@ -355,7 +355,10 @@ async function facturerSelection(){
       const e = bcLedger.bc[s.bc];
       if (!e || ["depose", "range"].includes(e.statut)) continue;
       try { await facturerUn(e); }
-      catch(x) { bcProgress.unshift(e.bc + " : " + (x.message || x)); setBc(e.bc, { statut: (bcLedger.bc[e.bc].facture && bcLedger.bc[e.bc].facture.numero) ? "facture_its" : "erreur", motif: x.message || String(x) }); await saveBcLedger().catch(() => {}); }
+      catch(x) { bcProgress.unshift(e.bc + " : " + (x.message || x)); const cur = bcLedger.bc[e.bc] || {};
+        // déjà déposée sur Chorus : la facture reste « traitée », l'erreur ne concerne qu'une étape suivante (rangement…)
+        if (["depose", "range"].includes(cur.statut)) setBc(e.bc, { motif: "déposée sur Chorus ; étape suivante non faite : " + (x.message || String(x)) });
+        else setBc(e.bc, { statut: (cur.facture && cur.facture.numero) ? "facture_its" : "erreur", motif: x.message || String(x) }); await saveBcLedger().catch(() => {}); }
       renderVentes();
     }
   } finally { bcBusy = false; renderVentes(); itsAnalyse(); }
@@ -384,7 +387,7 @@ function bcCompare(e){
   if (Math.abs(diff) <= 0.02) return { cls: "warn", text: "Écart de " + eur(Math.abs(diff)) + " (arrondi ITS)", ok: true };
   return { cls: "err", text: "Écart de " + eur(diff) + " entre devis et BC", ok: false };
 }
-const ST = { nouveau: ["À facturer", "busy"], erreur: ["Erreur", "err"], en_cours: ["En cours…", "busy"], facture_its: ["Facturé dans ITS", "warn"], depose: ["Déposé sur Chorus", "ok"], range: ["Déposé et rangé", "ok"], ignore: ["Ignoré", ""] };
+const ST = { nouveau: ["À facturer", "busy"], erreur: ["Erreur", "err"], en_cours: ["En cours…", "busy"], facture_its: ["Facturé dans ITS", "warn"], depose: ["Traitée · déposée sur Chorus", "ok"], range: ["Traitée · déposée et rangée", "ok"], ignore: ["Ignoré", ""] };
 function renderVentes(){
   if (!$("regList")) return;
   const L = bcLedger ? Object.values(bcLedger.bc) : [];
@@ -483,7 +486,7 @@ function regDot(r){
   if (st === "facture_its") return ["o", e.motif || "Facturé dans ITS : dépôt Chorus à vérifier ou à faire"];
   if (ci && ci.trouve === false) return ["o", "Déposée d'après le registre, mais pas trouvée sur Chorus à la dernière lecture"];
   // déposé et accepté par Chorus (y compris avant l'appli) : vert, certificat inutile ; un écart d'1 ou 2 centimes vient de l'arrondi ITS et Chorus l'a accepté
-  return ["v", "Déposé sur Chorus" + (e.chorus && e.chorus.avant ? " avant l'appli" : "") + cl + ", tout va bien" + (ec >= 0.005 ? " · écart de " + eur(ec) + " avec le BC, arrondi ITS accepté par Chorus" : "")];
+  return ["v", "Traitée : déposée sur Chorus" + (e.chorus && e.chorus.avant ? " avant l'appli" : "") + cl + ", tout va bien" + (ec >= 0.005 ? " · écart de " + eur(ec) + " avec le BC, arrondi ITS accepté par Chorus" : "")];
 }
 function regBody(r, dot){
   const e = r.e, out = [];
@@ -501,6 +504,7 @@ function regBody(r, dot){
   if (pi) chips.append(chip((pi.complet ? "Payée" : "Payée en partie") + " · " + eur(pi.montant) + " le " + new Date(pi.date).toLocaleDateString("fr-FR") + (pi.rev ? " · revalorisée" + (pi.du ? " +" + (Math.round((pi.montant / pi.du - 1) * 1000) / 10).toString().replace(".", ",") + " %" : "") : ""), pi.complet ? "ok" : "warn"));
   const ci = r.fac ? chorusInfo(r) : null;
   if (ci && ci.statut) chips.append(chip("Chorus : " + chorusLib(ci.statut) + (ci.verifieLe ? " (lu le " + new Date(ci.verifieLe).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) + ")" : ""), CHORUS_ROUGE.test(ci.statut) ? "err" : "ok"));
+  if (e && ["depose", "range"].includes(e.statut) && e.certificat === false) chips.append(chip("Certificat de dépôt : à récupérer plus tard sur le site Chorus", "", "Non bloquant : la facture est traitée"));
   if (e && e.chorus && e.chorus.avant) chips.append(chip("Déposée avant l'appli"));
   if (e && e.chorus && e.chorus.numero) chips.append(chip("Chorus " + e.chorus.numero));
   if (e && e.dossier && e.dossier.url) { const a = document.createElement("a"); a.href = e.dossier.url; a.target = "_blank"; a.rel = "noopener"; a.className = "pill"; a.textContent = "Dossier : " + (e.dossier.lieu || "ouvrir"); chips.append(a); }
@@ -533,7 +537,7 @@ function regRows(){
     rows.push({ bc, date: String(f.date || "").split("/").reverse().join("-"), ttc: f.ttc, devis: "", objet: "", fac: f.numero, facTtc: f.ttc, grp: "depose", st: "its", pdf: "", dossier: "", src: ["its"], extra: "", e: null });
   return rows;
 }
-const REG_ST = { afacturer: ["À facturer", "busy"], facture: ["Facturé, dépôt à faire", "warn"], depose: ["Facturé", "ok"], ignore: ["Ignoré", ""] };
+const REG_ST = { afacturer: ["À facturer", "busy"], facture: ["Facturé, dépôt à faire", "warn"], depose: ["Traitée", "ok"], ignore: ["Ignoré", ""] };
 function renderRegistre(){
   const box = $("regList"); if (!box) return;
   const norm = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
