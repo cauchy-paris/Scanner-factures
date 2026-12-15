@@ -1,0 +1,26 @@
+# Blueprint Render : un seul service (appli + API + traitement planifié) avec un disque persistant.
+# Render › New › Blueprint › choisir ce dépôt. Les secrets APP_SECRET et INSTALL_CODE sont générés automatiquement.
+services:
+  - type: web
+    name: scanner-factures
+    runtime: node
+    plan: starter            # le disque persistant demande une offre payante (Starter)
+    region: frankfurt
+    buildCommand: npm ci --omit=dev
+    startCommand: node server.js
+    healthCheckPath: /health
+    disk:
+      name: donnees
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATA_DIR
+        value: /var/data
+      - key: APP_SECRET            # clé de chiffrement des secrets : ne jamais la changer après l'installation
+        generateValue: true
+      - key: INSTALL_CODE          # code demandé à la première ouverture pour créer le compte administrateur
+        generateValue: true
+      - key: PUBLIC_URL            # adresse publique du service, ex. https://scanner-factures.onrender.com
+        sync: false
