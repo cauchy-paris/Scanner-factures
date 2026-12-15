@@ -1,4 +1,4 @@
-// Logiciel comptable : envoi de chaque facture traitée.
+// Logiciel comptable : façade sur le connecteur choisi (voir lib/connecteurs) pour l'envoi de chaque facture traitée,
 //  - Pennylane : API (jeton de la société), facture fournisseur importée avec son PDF ;
 //  - e-mail de collecte : la plupart des logiciels (Pennylane, Tiime, Dext, Indy, Axonaut, Sage, Cegid, Quickbooks…)
 //    donnent une adresse où envoyer les factures d'achat : le PDF y est envoyé depuis la boîte de la société ;
@@ -6,53 +6,13 @@
 // Plus, pour toutes les banques, un fichier de virements SEPA (pain.001) des factures à payer.
 "use strict";
 const store = require("./store");
-const mail = require("./mail");
 
-const cfg = () => store.load().raccordements.compta;
-const type = () => cfg().type || "aucun";
-const PL = "https://app.pennylane.com/api/external/v2";
+const connecteurs = require("./connecteurs");
+const type = () => store.load().raccordements.compta.type || "aucun";
+const conn = () => connecteurs.actif("compta");
 
-async function pl(path, opts = {}){
-  const token = store.unseal(cfg().secret);
-  if (!token) throw Object.assign(new Error("Jeton Pennylane absent : Administration › Raccordements › Logiciel comptable."), { status: 400 });
-  const r = await fetch(PL + path, Object.assign({}, opts, { headers: Object.assign({ Authorization: "Bearer " + token, Accept: "application/json" }, opts.headers || {}) }));
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(r.status === 401 ? "Pennylane refuse le jeton API." : "Pennylane a répondu " + r.status + " : " + (j.message || j.error || JSON.stringify(j).slice(0, 200))), { status: r.status });
-  return j;
-}
-const vatCode = taux => { const t = Math.round((+taux || 0) * 10); return t ? "FR_" + t : "exempt"; };   // 20 % → FR_200, 5,5 % → FR_55
-async function plSupplier(nom){
-  const f = encodeURIComponent(JSON.stringify([{ field: "name", operator: "eq", value: nom }]));
-  const j = await pl("/suppliers?filter=" + f);
-  const s = (j.items || j.suppliers || [])[0];
-  if (s) return s.id;
-  return (await pl("/suppliers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: nom }) })).id;
-}
-async function pennylane(row, file){
-  if (!/pdf/.test(file.type)) throw new Error("Pennylane n'accepte que des PDF : envoi par e-mail de collecte conseillé pour les photos.");
-  const fd = new FormData(); fd.append("file", new Blob([file.buf], { type: "application/pdf" }), file.name);
-  const att = await pl("/file_attachments", { method: "POST", body: fd });
-  const t = vatCode(row.tauxTva);
-  const body = { file_attachment_id: att.id, supplier_id: await plSupplier(row.fournisseur), date: row.date, deadline: row.echeance || row.date,
-    invoice_number: row.numero || undefined, currency: "EUR", currency_amount_before_tax: row.ht.toFixed(2), currency_tax: row.tva.toFixed(2), currency_amount: row.ttc.toFixed(2),
-    invoice_lines: [{ currency_amount: row.ttc.toFixed(2), currency_tax: row.tva.toFixed(2), vat_rate: t, label: row.categorie || row.fournisseur }] };
-  const j = await pl("/supplier_invoices/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  return "Pennylane n° " + (j.id || "?");
-}
-async function email(row, file){
-  const to = cfg().email; if (!to) throw new Error("Adresse de collecte du logiciel comptable absente.");
-  await mail.send({ to, subject: "Facture " + row.fournisseur + " " + (row.numero || "") + " du " + row.date.split("-").reverse().join("/"),
-    text: "Facture fournisseur envoyée par Scanner.\nFournisseur : " + row.fournisseur + "\nNuméro : " + (row.numero || "—") + "\nDate : " + row.date + "\nHT : " + row.ht.toFixed(2) + " €  TVA : " + row.tva.toFixed(2) + " €  TTC : " + row.ttc.toFixed(2) + " €\nCatégorie : " + (row.categorie || "—"),
-    attachments: [{ name: file.name, type: file.type, data: file.buf }] });
-  return "envoyée à " + to;
-}
 // Renvoie un libellé de résultat, "" si rien à faire (export manuel), ou lève une erreur
-async function push(row, file){
-  const t = type();
-  if (t === "pennylane") return pennylane(row, file);
-  if (t === "email") return email(row, file);
-  return "";
-}
+async function push(row, file){ const c = conn(); return connecteurs.peut(c, "envoi_achat") ? c.envoyerAchat(row, file) : ""; }
 
 /* ---------- Export des écritures (format FEC, séparateur |) ---------- */
 function fec(rows){
@@ -87,12 +47,6 @@ function sepa(rows, debitIban, debitName){
     "</PmtInf></CstmrCdtTrfInitn></Document>\n";
 }
 
-async function test(){
-  const t = type();
-  if (t === "pennylane") { const j = await pl("/me"); return "Pennylane accessible" + (j.company && j.company.name ? " (" + j.company.name + ")" : "") + "."; }
-  if (t === "email") { if (!mail.canSend()) throw new Error("La boîte mail raccordée ne permet pas d'envoyer (ajoutez le serveur SMTP)."); return "Les factures seront envoyées à " + cfg().email + "."; }
-  if (t === "export") return "Export des écritures disponible dans l'onglet Dépenses.";
-  return "Aucun logiciel comptable raccordé.";
-}
+async function test(){ const c = conn(); return c ? c.test() : "Aucun logiciel comptable raccordé."; }
 
-module.exports = { type, push, fec, sepa, test, vatCode };
+module.exports = { type, push, fec, sepa, test, vatCode: require("./connecteurs/pennylane").vatCode };

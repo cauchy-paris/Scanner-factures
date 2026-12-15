@@ -57,7 +57,7 @@ async function reconcile(row, txs, used, file){
 
 async function prepareTransfer(row){
   const db = store.load();
-  if (!db.reglages.preparerVirements || bank.type() !== "qonto" || row.statut !== "Non payée" || row.ttc <= 0 || row.virement) return;
+  if (!db.reglages.preparerVirements || !bank.can("virement") || row.statut !== "Non payée" || row.ttc <= 0 || row.virement) return;
   if (!row.iban) { row.motif += " Pas d'IBAN sur la facture : virement non préparé."; return; }
   try {
     const id = await bank.transferRequest({ iban: row.iban, nom: row.fournisseur, montant: row.ttc, reference: ("Facture " + (row.numero || "") + " " + row.date).trim(), note: "Facture " + row.fournisseur + " du " + row.date.split("-").reverse().join("/") + " préparée par Scanner" });
@@ -220,7 +220,7 @@ async function doRun(t, o){
     } catch (e) { say("Boîte mail : " + e.message); }
   }
   // 3. Factures électroniques (Qonto)
-  if (sources.includes("efactures") && bank.type() === "qonto") {
+  if (sources.includes("efactures") && bank.can("efactures")) {
     try {
       const list = (await bank.einvoices(from)).filter(x => x.date <= to && !db.efactures[x.id] && x.attachmentId);
       say(list.length + " facture(s) électronique(s) Qonto à importer.");

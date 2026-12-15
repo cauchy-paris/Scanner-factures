@@ -42,6 +42,41 @@ const interne = {
   async test(){ fs.mkdirSync(store.FILES_DIR, { recursive: true }); return "Stockage interne prêt."; },
 };
 
+/* ---------- Interne, dans la base Postgres (quand DATABASE_URL est défini : pas besoin de disque) ---------- */
+const interneBase = {
+  label: "Stockage interne (base de données)",
+  key: parts => parts.map(clean).join("/"),
+  async free(dossier, name, keepId){
+    let n = clean(name), i = 2; const ext = path.extname(n), base = n.slice(0, n.length - ext.length);
+    for (;;) { const r = await store.pg.query("SELECT id FROM scanner_fichiers WHERE dossier = $1 AND nom = $2", [dossier, n]); if (!r.length || r[0].id === keepId) return n; n = base + " (" + i++ + ")" + ext; }
+  },
+  async put(folder, name, buf, type, opts = {}){
+    const dossier = this.key(folder);
+    if (opts.replace) {
+      const n = clean(name), id = store.id("f_");
+      const r = await store.pg.query(`INSERT INTO scanner_fichiers (id, dossier, nom, type, taille, contenu) VALUES ($1, $2, $3, $4, $5, $6)
+        ON CONFLICT (dossier, nom) DO UPDATE SET contenu = EXCLUDED.contenu, type = EXCLUDED.type, taille = EXCLUDED.taille, modifie = now() RETURNING id`, [id, dossier, n, type || "", buf.length, buf]);
+      return { id: r[0].id, name: n, url: "" };
+    }
+    const n = await this.free(dossier, name), id = store.id("f_");
+    await store.pg.query("INSERT INTO scanner_fichiers (id, dossier, nom, type, taille, contenu) VALUES ($1, $2, $3, $4, $5, $6)", [id, dossier, n, type || "", buf.length, buf]);
+    return { id, name: n, url: "" };
+  },
+  async list(folder){
+    const r = await store.pg.query("SELECT id, nom, taille, modifie FROM scanner_fichiers WHERE dossier = $1 ORDER BY nom", [this.key(folder)]);
+    return r.map(x => ({ id: x.id, name: x.nom, size: x.taille, modified: new Date(x.modifie).toISOString() }));
+  },
+  async get(id){ const r = await store.pg.query("SELECT nom, type, contenu FROM scanner_fichiers WHERE id = $1", [String(id)]); if (!r.length) throw Object.assign(new Error("Fichier introuvable."), { status: 404 }); return { buf: r[0].contenu, name: r[0].nom, type: r[0].type }; },
+  async move(id, folder, name){
+    const cur = await store.pg.query("SELECT nom FROM scanner_fichiers WHERE id = $1", [String(id)]); if (!cur.length) throw Object.assign(new Error("Fichier introuvable."), { status: 404 });
+    const dossier = this.key(folder), n = await this.free(dossier, name || cur[0].nom, String(id));
+    await store.pg.query("UPDATE scanner_fichiers SET dossier = $1, nom = $2, modifie = now() WHERE id = $3", [dossier, n, String(id)]);
+    return { id: String(id), name: n, url: "" };
+  },
+  async remove(id){ await store.pg.query("DELETE FROM scanner_fichiers WHERE id = $1", [String(id)]); },
+  async test(){ await store.pg.query("SELECT 1"); return "Stockage interne prêt (base de données)."; },
+};
+
 /* ---------- OneDrive / SharePoint ---------- */
 const GRAPH = "https://graph.microsoft.com/v1.0";
 const onedrive = {
@@ -154,7 +189,11 @@ const gdrive = {
 };
 
 const BACKENDS = { interne, onedrive, gdrive };
-function current(){ return BACKENDS[store.load().raccordements.stockage.type] || interne; }
+function current(){
+  const t = store.load().raccordements.stockage.type;
+  if (t === "onedrive" || t === "gdrive") return BACKENDS[t];
+  return store.pg.enabled() ? interneBase : interne;
+}
 
 // Dossiers de l'appli, sous la racine choisie par l'administrateur
 function folders(){

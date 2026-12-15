@@ -1,6 +1,6 @@
 // Scanner de factures — serveur unique : appli web (dossier public/) + API (/api/…) + traitement planifié.
 // Node 20+. Variables d'environnement : APP_SECRET (obligatoire), INSTALL_CODE (code de première installation),
-// DATA_DIR (disque persistant), PUBLIC_URL (adresse publique, pour les connexions Microsoft/Google), PORT.
+// DATABASE_URL (base Postgres ; sinon fichier JSON dans DATA_DIR), DATA_DIR (disque persistant), PUBLIC_URL (adresse publique, pour les connexions Microsoft/Google), PORT.
 "use strict";
 const http = require("http");
 const fs = require("fs");
@@ -12,6 +12,7 @@ const storage = require("./lib/storage");
 const mail = require("./lib/mail");
 const bank = require("./lib/bank");
 const compta = require("./lib/compta");
+const connecteurs = require("./lib/connecteurs");
 const extract = require("./lib/extract");
 const pipeline = require("./lib/pipeline");
 const excel = require("./lib/excel");
@@ -94,8 +95,8 @@ function applyConfig(b){
       r.mail.secret = pw ? store.seal({ pass: pw }) : null;
     }
   }
-  if (x.banque) { if (["aucune", "qonto", "releve"].includes(x.banque.type)) r.banque.type = x.banque.type; if (x.banque.login !== undefined) r.banque.login = str(x.banque.login); r.banque.secret = secret(r.banque.secret, x.banque.secret); if (x.banque.validationUrl !== undefined) r.banque.validationUrl = /^https:\/\//.test(x.banque.validationUrl) ? str(x.banque.validationUrl, 300) : ""; bank.reset(); }
-  if (x.compta) { if (["aucun", "pennylane", "email", "export"].includes(x.compta.type)) r.compta.type = x.compta.type; if (x.compta.email !== undefined) r.compta.email = str(x.compta.email); r.compta.secret = secret(r.compta.secret, x.compta.secret); }
+  if (x.banque) { if (connecteurs.ids("banque").includes(x.banque.type)) r.banque.type = x.banque.type; if (x.banque.login !== undefined) r.banque.login = str(x.banque.login); r.banque.secret = secret(r.banque.secret, x.banque.secret); if (x.banque.validationUrl !== undefined) r.banque.validationUrl = /^https:\/\//.test(x.banque.validationUrl) ? str(x.banque.validationUrl, 300) : ""; bank.reset(); }
+  if (x.compta) { if (connecteurs.ids("compta").includes(x.compta.type)) r.compta.type = x.compta.type; if (x.compta.email !== undefined) r.compta.email = str(x.compta.email); r.compta.secret = secret(r.compta.secret, x.compta.secret); }
   for (const p of ["microsoft", "google"]) if (x[p]) {
     if (x[p].clientId !== undefined) r[p].clientId = str(x[p].clientId); if (x[p].tenant !== undefined) r[p].tenant = str(x[p].tenant) || "common";
     r[p].clientSecret = secret(r[p].clientSecret, x[p].clientSecret);
@@ -206,7 +207,7 @@ async function api(req, res, url){
     return send(res, 200, { type: bank.type(), operations: txs.sort((a, b) => b.date.localeCompare(a.date)).map(t => ({ ...t, facture: byTx[t.id] || null })) });
   }
   if (m === "POST" && p === "/api/banque/releve") {
-    need("banque"); if (bank.type() !== "releve") throw err(400, "Choisissez d'abord « Relevés importés » comme banque (Administration › Raccordements).");
+    need("banque"); if (!bank.can("import_releve")) throw err(400, "Choisissez d'abord « Relevés importés » comme banque (Administration › Raccordements).");
     const buf = await body(req, 10 * 1024 * 1024); let text = buf.toString("utf8"); if (text.includes("�")) text = buf.toString("latin1");
     const r = bank.importStatement(text, decodeURIComponent(req.headers["x-file-name"] || "relevé")); store.log(u, "Import de relevé : " + r.ajoutees + " opérations"); await store.save();
     return send(res, 200, r);
@@ -253,6 +254,7 @@ async function api(req, res, url){
       store.log(u, "Compte " + t.email + " : " + b.action + (b.role ? " (" + b.role + ")" : "")); await store.save();
       return send(res, 200, Object.assign({ user: auth.publicUser(t) }, extra));
     }
+    if (m === "GET" && p === "/api/admin/connecteurs") return send(res, 200, connecteurs.catalogue());
     if (m === "GET" && p === "/api/admin/config") return send(res, 200, adminConfig(req));
     if (m === "PUT" && p === "/api/admin/config") { applyConfig(await json(req)); store.log(u, "Modification des réglages"); await store.save(); return send(res, 200, adminConfig(req)); }
     mm = /^\/api\/admin\/test\/(ia|stockage|mail|banque|compta)$/.exec(p);
@@ -305,7 +307,7 @@ setInterval(() => {
 
 if (require.main === module) {
   if (!process.env.APP_SECRET) console.warn("⚠ APP_SECRET absent : les secrets ne pourront pas être enregistrés.");
-  store.load();
-  server.listen(PORT, () => console.log("Scanner prêt sur le port " + PORT));
+  store.init().then(() => server.listen(PORT, () => console.log("Scanner prêt sur le port " + PORT + (store.pg.enabled() ? " (base Postgres)" : " (fichier " + store.DB_FILE + ")"))))
+    .catch(e => { console.error("Démarrage impossible :", e.message); process.exit(1); });
 }
 module.exports = { server };

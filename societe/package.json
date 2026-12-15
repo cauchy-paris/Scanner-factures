@@ -4,11 +4,17 @@
   "version": "2.0.0",
   "description": "Scanner de factures paramétrable : stockage, boîte mail, banque et logiciel comptable raccordés par l'administrateur de la société",
   "main": "server.js",
-  "engines": { "node": ">=20" },
-  "scripts": { "start": "node server.js", "test": "node test/test.js" },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/test.js"
+  },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
     "exceljs": "^4.4.0",
-    "nodemailer": "^10.6.2"
+    "nodemailer": "^10.6.2",
+    "pg": "^8.23.1"
   }
 }
