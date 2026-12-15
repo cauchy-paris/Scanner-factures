@@ -1,8 +1,8 @@
 {
-  "name": "scanner-factures-societe",
+  "name": "autofacture",
   "private": true,
   "version": "2.0.0",
-  "description": "Scanner de factures paramétrable : stockage, boîte mail, banque et logiciel comptable raccordés par l'administrateur de la société",
+  "description": "AutoFacture : factures paramétrables : stockage, boîte mail, banque et logiciel comptable raccordés par l'administrateur de la société",
   "main": "server.js",
   "engines": {
     "node": ">=20"
@@ -15,6 +15,7 @@
     "@anthropic-ai/sdk": "^1.14.0",
     "exceljs": "^4.4.0",
     "nodemailer": "^10.6.2",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "qrcode": "^1.5.4"
   }
 }

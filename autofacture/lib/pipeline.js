@@ -60,7 +60,7 @@ async function prepareTransfer(row){
   if (!db.reglages.preparerVirements || !bank.can("virement") || row.statut !== "Non payée" || row.ttc <= 0 || row.virement) return;
   if (!row.iban) { row.motif += " Pas d'IBAN sur la facture : virement non préparé."; return; }
   try {
-    const id = await bank.transferRequest({ iban: row.iban, nom: row.fournisseur, montant: row.ttc, reference: ("Facture " + (row.numero || "") + " " + row.date).trim(), note: "Facture " + row.fournisseur + " du " + row.date.split("-").reverse().join("/") + " préparée par Scanner" });
+    const id = await bank.transferRequest({ iban: row.iban, nom: row.fournisseur, montant: row.ttc, reference: ("Facture " + (row.numero || "") + " " + row.date).trim(), note: "Facture " + row.fournisseur + " du " + row.date.split("-").reverse().join("/") + " préparée par AutoFacture" });
     row.virement = { id, le: new Date().toISOString() }; row.statut = "Virement à valider"; row.motif = "Demande de virement créée dans Qonto : à valider par un responsable.";
   } catch (e) { row.motif += " Virement non préparé : " + e.message; }
 }

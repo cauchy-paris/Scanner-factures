@@ -1,4 +1,4 @@
-// Scanner de factures — serveur unique : appli web (dossier public/) + API (/api/…) + traitement planifié.
+// AutoFacture (issu de Scanner) — serveur unique : appli web (dossier public/) + API (/api/…) + traitement planifié.
 // Node 20+. Variables d'environnement : APP_SECRET (obligatoire), INSTALL_CODE (code de première installation),
 // DATABASE_URL (base Postgres ; sinon fichier JSON dans DATA_DIR), DATA_DIR (disque persistant), PUBLIC_URL (adresse publique, pour les connexions Microsoft/Google), PORT.
 "use strict";
@@ -80,6 +80,7 @@ function applyConfig(b){
     if (g.joursMail !== undefined) cur.joursMail = Math.max(1, Math.min(365, +g.joursMail || 30));
     if (g.delaiPaiement !== undefined) cur.delaiPaiement = Math.max(0, Math.min(120, +g.delaiPaiement || 7));
     if (g.preparerVirements !== undefined) cur.preparerVirements = !!g.preparerVirements;
+    if (g.deuxEtapes !== undefined) { if (!["aucun", "admins", "tous"].includes(g.deuxEtapes)) throw err(400, "Réglage de double authentification inconnu."); cur.deuxEtapes = g.deuxEtapes; }
     if (Array.isArray(g.categories)) cur.categories = g.categories.map(c => ({ nom: str(c.nom, 60), compte: str(c.compte, 12) })).filter(c => c.nom).slice(0, 60);
     if (g.comptes) cur.comptes = { fournisseur: str(g.comptes.fournisseur, 12) || "401000", tva: str(g.comptes.tva, 12) || "445660", journal: str(g.comptes.journal, 6) || "ACH" };
   }
@@ -143,6 +144,24 @@ async function api(req, res, url){
   if (m === "POST" && p === "/api/connexion") {
     const b = await json(req); const r = auth.login(b.email, b.password, ip(req)); await store.save(); return send(res, 200, r);
   }
+  if (m === "POST" && p === "/api/connexion/code") {
+    const b = await json(req); const r = auth.loginCode(b.defi, b.code, ip(req)); await store.save(); return send(res, 200, r);
+  }
+  if (m === "POST" && p === "/api/mot-de-passe-oublie") {
+    const b = await json(req), r = auth.createReset(b.email, ip(req));
+    if (r && mail.canSend()) {
+      await store.save();
+      await mail.send({ to: r.user.email, subject: "AutoFacture : nouveau mot de passe",
+        text: "Bonjour " + r.user.nom + ",\n\nPour choisir un nouveau mot de passe, ouvrez ce lien (valable 1 heure, une seule fois) :\n" + oauth.publicUrl(req) + "/#reinit=" + r.jeton +
+          "\n\nSi vous n'avez rien demandé, ignorez ce message : votre mot de passe actuel reste valable." }).catch(e => console.error("Mot de passe oublié :", e.message));
+      store.log(r.user, "Demande de nouveau mot de passe");
+    }
+    // même réponse dans tous les cas : on ne révèle pas si l'adresse a un compte
+    return send(res, 200, { ok: true, envoiPossible: mail.canSend() });
+  }
+  if (m === "POST" && p === "/api/reinitialiser") {
+    const b = await json(req); const t = auth.useReset(b.jeton, b.motDePasse); store.log(t, "Nouveau mot de passe par lien e-mail"); await store.save(); return send(res, 200, { ok: true });
+  }
   if (m === "POST" && p === "/api/inscription") {
     const b = await json(req);
     if (!db.users.some(u => u.role === "admin")) throw err(409, "L'appli n'est pas encore installée.");
@@ -150,7 +169,7 @@ async function api(req, res, url){
     const u = auth.createUser({ email: b.email, nom: b.nom, password: b.password, role: "utilisateur", statut: "en_attente" });
     u.message = String(b.message || "").slice(0, 300);
     store.log(u, "Demande de compte"); await store.save();
-    notifyAdmins("Scanner : demande de compte de " + u.nom, u.nom + " (" + u.email + ") demande un accès à Scanner." + (u.message ? "\nMessage : " + u.message : "") + "\n\nValidez ou refusez la demande dans Administration › Utilisateurs : " + oauth.publicUrl(req));
+    notifyAdmins("AutoFacture : demande de compte de " + u.nom, u.nom + " (" + u.email + ") demande un accès à AutoFacture." + (u.message ? "\nMessage : " + u.message : "") + "\n\nValidez ou refusez la demande dans Administration › Utilisateurs : " + oauth.publicUrl(req));
     return send(res, 200, { ok: true });
   }
   const cb = /^\/api\/oauth\/(microsoft|google)\/callback$/.exec(p);
@@ -163,6 +182,9 @@ async function api(req, res, url){
   /* ----- connecté ----- */
   const u = auth.userFromRequest(req);
   if (!u) throw err(401, "Session expirée : reconnectez-vous.");
+  // Double authentification imposée par l'admin et pas encore activée : seul l'écran d'activation est ouvert
+  const ouvertSans2fa = ["/api/moi", "/api/deconnexion", "/api/mot-de-passe", "/api/2fa/preparer", "/api/2fa/activer"];
+  if (auth.missing2fa(u) && !ouvertSans2fa.includes(p)) throw Object.assign(err(403, "Activez d'abord la double authentification (demandée par l'administrateur)."), { code: "2fa_requise" });
   const need = right => { if (!auth.can(u, right)) throw err(403, "Action réservée " + (right === "admin" ? "à l'administrateur." : "aux comptes autorisés.")); };
 
   if (m === "GET" && p === "/api/moi") return send(res, 200, { user: auth.publicUser(u), societe: db.societe.nom, config: summary(), enAttente: auth.can(u, "admin") ? db.users.filter(x => x.statut === "en_attente").length : 0,
@@ -171,6 +193,21 @@ async function api(req, res, url){
   if (m === "POST" && p === "/api/mot-de-passe") {
     const b = await json(req); if (!auth.checkPassword(u, b.ancien)) throw err(400, "Mot de passe actuel incorrect.");
     auth.setPassword(u, b.nouveau); u.doitChanger = false; auth.endSessions(u.id, /^Bearer (\S+)$/.exec(req.headers.authorization)[1]); store.log(u, "Changement de mot de passe"); await store.save(); return send(res, 200, { ok: true });
+  }
+
+  // Double authentification du compte connecté
+  if (m === "POST" && p === "/api/2fa/preparer") { const r = await auth.start2fa(u); await store.save(); return send(res, 200, r); }
+  if (m === "POST" && p === "/api/2fa/activer") {
+    const b = await json(req); const codes = auth.enable2fa(u, b.code); store.log(u, "Activation de la double authentification"); await store.save();
+    return send(res, 200, { codesSecours: codes, user: auth.publicUser(u) });
+  }
+  if (m === "POST" && (p === "/api/2fa/desactiver" || p === "/api/2fa/codes-secours")) {
+    const b = await json(req);
+    if (!u.totp) throw err(400, "La double authentification n'est pas activée.");
+    if (!auth.checkPassword(u, b.motDePasse) || !auth.checkSecondFactor(u, b.code)) throw err(400, "Mot de passe ou code incorrect.");
+    if (p === "/api/2fa/codes-secours") { const codes = auth.newRecoveryCodes(u); store.log(u, "Nouveaux codes de secours"); await store.save(); return send(res, 200, { codesSecours: codes }); }
+    if (auth.needs2fa(u)) throw err(400, "L'administrateur impose la double authentification pour votre compte.");
+    auth.disable2fa(u); store.log(u, "Désactivation de la double authentification"); await store.save(); return send(res, 200, { user: auth.publicUser(u) });
   }
 
   // Dépôt d'un justificatif (photo ou fichier) : corps brut, nom dans X-File-Name
@@ -234,7 +271,7 @@ async function api(req, res, url){
       const nu = auth.createUser({ email: b.email, nom: b.nom, password: pw, role: b.role, statut: "actif" });
       nu.valideLe = new Date().toISOString(); nu.validePar = u.email; nu.doitChanger = true;
       store.log(u, "Création du compte " + nu.email + " (" + nu.role + ")"); await store.save();
-      notifyUser(nu, "Votre accès à Scanner", "Bonjour " + nu.nom + ",\n\nUn compte Scanner a été créé pour vous.\nAdresse : " + oauth.publicUrl(req) + "\nIdentifiant : " + nu.email + "\nMot de passe provisoire : " + pw + "\n\nChangez-le à la première connexion (menu Mon compte).");
+      notifyUser(nu, "Votre accès à AutoFacture", "Bonjour " + nu.nom + ",\n\nUn compte AutoFacture a été créé pour vous.\nAdresse : " + oauth.publicUrl(req) + "\nIdentifiant : " + nu.email + "\nMot de passe provisoire : " + pw + "\n\nChangez-le à la première connexion (menu Mon compte).");
       return send(res, 200, { user: auth.publicUser(nu), motDePasse: pw });
     }
     mm = /^\/api\/admin\/utilisateurs\/([\w-]+)$/.exec(p);
@@ -244,11 +281,12 @@ async function api(req, res, url){
       if (m === "DELETE") { if (t.id === u.id) throw err(400, "Vous ne pouvez pas supprimer votre propre compte."); if (t.role === "admin" && !admins()) throw err(400, "Il faut garder au moins un administrateur."); db.users = db.users.filter(x => x !== t); auth.endSessions(t.id); store.log(u, "Suppression du compte " + t.email); await store.save(); return send(res, 200, { ok: true }); }
       const b = await json(req); let extra = {};
       if (b.action === "valider") { t.statut = "actif"; t.valideLe = new Date().toISOString(); t.validePar = u.email; if (b.role && auth.ROLES.includes(b.role)) t.role = b.role;
-        notifyUser(t, "Votre compte Scanner est validé", "Bonjour " + t.nom + ",\n\nVotre compte Scanner a été validé. Connectez-vous : " + oauth.publicUrl(req)); }
+        notifyUser(t, "Votre compte AutoFacture est validé", "Bonjour " + t.nom + ",\n\nVotre compte AutoFacture a été validé. Connectez-vous : " + oauth.publicUrl(req)); }
       else if (b.action === "refuser") { t.statut = "refuse"; auth.endSessions(t.id); }
       else if (b.action === "desactiver") { if (t.id === u.id) throw err(400, "Vous ne pouvez pas désactiver votre propre compte."); if (t.role === "admin" && !admins()) throw err(400, "Il faut garder au moins un administrateur."); t.statut = "desactive"; auth.endSessions(t.id); }
       else if (b.action === "reactiver") t.statut = "actif";
       else if (b.action === "role") { if (!auth.ROLES.includes(b.role)) throw err(400, "Rôle inconnu."); if (t.role === "admin" && b.role !== "admin" && !admins()) throw err(400, "Il faut garder au moins un administrateur."); t.role = b.role; }
+      else if (b.action === "reinit2fa") { auth.disable2fa(t); auth.endSessions(t.id); }
       else if (b.action === "motdepasse") { const pw = auth.tempPassword(); auth.setPassword(t, pw); t.doitChanger = true; auth.endSessions(t.id); extra.motDePasse = pw; }
       else throw err(400, "Action inconnue.");
       store.log(u, "Compte " + t.email + " : " + b.action + (b.role ? " (" + b.role + ")" : "")); await store.save();
@@ -307,7 +345,7 @@ setInterval(() => {
 
 if (require.main === module) {
   if (!process.env.APP_SECRET) console.warn("⚠ APP_SECRET absent : les secrets ne pourront pas être enregistrés.");
-  store.init().then(() => server.listen(PORT, () => console.log("Scanner prêt sur le port " + PORT + (store.pg.enabled() ? " (base Postgres)" : " (fichier " + store.DB_FILE + ")"))))
+  store.init().then(() => server.listen(PORT, () => console.log("AutoFacture prêt sur le port " + PORT + (store.pg.enabled() ? " (base Postgres)" : " (fichier " + store.DB_FILE + ")"))))
     .catch(e => { console.error("Démarrage impossible :", e.message); process.exit(1); });
 }
 module.exports = { server };

@@ -1,6 +1,6 @@
 {
-  "name": "Scanner de factures",
-  "short_name": "Scanner",
+  "name": "AutoFacture",
+  "short_name": "AutoFacture",
   "description": "Déposer ses factures et tickets : lecture, classement, rapprochement bancaire et comptabilité.",
   "lang": "fr",
   "start_url": "./",

@@ -1,6 +1,6 @@
-# Scanner de factures : guide d'installation
+# AutoFacture : guide d'installation
 
-Scanner est l'appli des justificatifs d'achat d'une société. Les salariés photographient ou déposent leurs factures et tickets. L'appli :
+AutoFacture (issue de Scanner) est l'appli des justificatifs d'achat d'une société. Les salariés photographient ou déposent leurs factures et tickets. L'appli :
 
 - lit chaque document ;
 - vérifie que HT + TVA = TTC et que la facture est bien adressée à la société ;
@@ -17,7 +17,7 @@ Tout se paramètre depuis l'appli, par l'administrateur de la société. Il n'y 
 | Élément | Obligatoire | Coût indicatif |
 |---|---|---|
 | Un compte GitHub (dépôt privé pour le code) | oui | gratuit |
-| Un compte Render (hébergement) | oui | offre Starter + disque 1 Go, environ 8 $/mois |
+| Un compte Render (hébergement) | oui | service web Starter (environ 7 $/mois) + base Postgres Basic (environ 6 $/mois), sauvegardes comprises |
 | Une clé API Anthropic (lecture des factures) | oui | à l'usage, quelques centimes par facture |
 | OneDrive/SharePoint **ou** Google Drive | non (stockage interne sinon) | — |
 | Une boîte mail (Gmail, Outlook/Microsoft 365, OVH, Ionos…) | non | — |
@@ -26,9 +26,9 @@ Tout se paramètre depuis l'appli, par l'administrateur de la société. Il n'y 
 
 ## 2. Mettre le code en ligne (15 minutes)
 
-1. **GitHub** : créez un dépôt **privé** (par exemple `scanner-factures`). Avec « Add file › Upload files », déposez-y tout le contenu du zip, sauf le dossier `node_modules`.
-2. **Render** : New › **Blueprint**, puis choisissez le dépôt. Render lit `render.yaml` et crée le service `scanner-factures` avec son disque.
-3. Quand Render demande `PUBLIC_URL`, mettez l'adresse du service, par exemple `https://scanner-factures.onrender.com`. On peut la corriger plus tard dans Environment.
+1. **GitHub** : créez un dépôt **privé** (par exemple `autofacture`). Avec « Add file › Upload files », déposez-y tout le contenu du zip, sauf le dossier `node_modules`.
+2. **Render** : New › **Blueprint**, puis choisissez le dépôt. Render lit `render.yaml` et crée le service `autofacture` et sa base Postgres `autofacture-db` (variable `DATABASE_URL` reliée automatiquement).
+3. Quand Render demande `PUBLIC_URL`, mettez l'adresse du service, par exemple `https://autofacture.onrender.com`. On peut la corriger plus tard dans Environment.
 4. Une fois le service démarré, ouvrez Environment et notez la valeur de **`INSTALL_CODE`**.
 5. Ouvrez l'adresse du service. L'écran « Installation » demande :
    - le code d'installation ;
@@ -54,9 +54,18 @@ L'administrateur peut aussi :
 - créer un compte directement : un mot de passe provisoire est affiché et l'utilisateur le change à sa première connexion ;
 - donner un nouveau mot de passe ;
 - changer un rôle ;
-- désactiver ou supprimer un compte.
+- désactiver ou supprimer un compte ;
+- réinitialiser la double authentification d'un salarié qui a perdu son téléphone.
 
 Il reste toujours au moins un administrateur.
+
+### Mot de passe oublié
+
+Lien « Mot de passe oublié ? » sur l'écran de connexion : un e-mail part avec un lien valable 1 heure, utilisable une fois (il faut une boîte mail capable d'envoyer, § 4.5). L'appli ne dit jamais si une adresse a un compte. Sans boîte mail, l'administrateur donne un nouveau mot de passe provisoire.
+
+### Double authentification
+
+Chacun peut l'activer dans **Mon compte** : on scanne un code QR avec une application (Google Authenticator, Microsoft Authenticator, 1Password…), puis un code à 6 chiffres est demandé à chaque connexion. 8 codes de secours à usage unique sont donnés à l'activation. L'administrateur peut l'imposer aux administrateurs ou à tous (**Réglages › Double authentification**) : le compte concerné ne peut rien faire d'autre tant qu'il ne l'a pas activée. Conseillé : « Obligatoire pour les administrateurs ».
 
 ## 4. Raccordements (Administration › Raccordements)
 
@@ -72,7 +81,7 @@ Le modèle proposé par défaut convient.
 ### 4.2 Compte Microsoft 365 (si OneDrive, SharePoint ou Outlook)
 
 1. Sur **portal.azure.com**, allez dans Microsoft Entra ID › Inscriptions d'applications › Nouvelle inscription.
-   - Nom : Scanner.
+   - Nom : AutoFacture.
    - Comptes : « cet annuaire uniquement ».
    - URI de redirection : type **Web**, avec l'adresse affichée dans la carte 2 (`https://…/api/oauth/microsoft/callback`).
 2. Dans Certificats et secrets, créez un **Nouveau secret client** et copiez sa **valeur**.
@@ -135,7 +144,7 @@ Comptabilité/Factures/
 
 ## 5. Utilisation au quotidien
 
-- **📷 Scanner** : « Prendre en photo » ou « Choisir des fichiers » (PDF ou images, plusieurs à la fois, glisser-déposer sur ordinateur). Le résultat s'affiche en une vingtaine de secondes : nom donné, statut et motif.
+- **📷 AutoFacture** : « Prendre en photo » ou « Choisir des fichiers » (PDF ou images, plusieurs à la fois, glisser-déposer sur ordinateur). Le résultat s'affiche en une vingtaine de secondes : nom donné, statut et motif.
 - **Dépenses** : tableau filtrable par période, statut, catégorie ou recherche, avec les totaux HT, TVA et TTC. Un clic sur une ligne permet de :
   - voir le justificatif ;
   - corriger les champs (le fichier est alors renommé et rangé) ;
@@ -167,8 +176,9 @@ Chaque statut autre que « Rapprochée » s'accompagne d'un **motif**, affiché 
 ## 6. Sécurité
 
 - Mots de passe hachés (scrypt). Sessions de 30 jours, coupées quand le mot de passe change. Blocage de 15 minutes après 8 essais ratés.
+- Double authentification par code à 6 chiffres (chaque code ne sert qu'une fois), codes de secours hachés.
 - Secrets des raccordements chiffrés (AES-256-GCM) avec `APP_SECRET`, jamais renvoyés au navigateur.
-- Données (base et stockage interne) sur le disque persistant Render (`/var/data`). Render en garde des instantanés quotidiens.
+- Données dans la base Postgres (`DATABASE_URL`), sauvegardée chaque jour par Render ; les fichiers du stockage interne y sont aussi. Sans `DATABASE_URL`, l'appli garde l'ancien mode : fichier `scanner.json` sur un disque persistant (`DATA_DIR`). Au premier démarrage sur une base Postgres vide, ce fichier est repris automatiquement.
 - Un seul traitement à la fois. Chaque document a une empreinte : le même fichier n'est jamais traité deux fois.
 - Le journal (Administration › Journal) trace les connexions de comptes, validations, corrections, suppressions et traitements.
 
@@ -176,18 +186,19 @@ Chaque statut autre que « Rapprochée » s'accompagne d'un **motif**, affiché 
 
 ```
 server.js          serveur HTTP (appli + API + planification)
-lib/store.js       base JSON (DATA_DIR/scanner.json) et chiffrement des secrets
-lib/auth.js        comptes, rôles, sessions
+lib/store.js       base Postgres (lib/pg.js) ou fichier JSON, chiffrement des secrets
+lib/auth.js        comptes, rôles, sessions, double authentification (lib/totp.js), mot de passe oublié
+lib/connecteurs/   un fichier par banque ou logiciel comptable ; chacun déclare ses capacités (voir index.js)
 lib/oauth.js       connexion Microsoft / Google
 lib/storage.js     interne / OneDrive-SharePoint / Google Drive
 lib/mail.js        IMAP-SMTP / Microsoft 365 / Gmail ; lib/imap.js client IMAP sans dépendance
-lib/bank.js        Qonto / relevés CSV-OFX
-lib/compta.js      Pennylane / adresse de collecte / export FEC / SEPA
+lib/bank.js        banque raccordée (façade sur le connecteur choisi)
+lib/compta.js      logiciel comptable raccordé (façade), export FEC, virements SEPA
 lib/extract.js     lecture des justificatifs (API Anthropic)
 lib/pipeline.js    contrôle, renommage, classement, rapprochement, virements, traitement complet
 lib/excel.js       Dépenses AAAA.xlsx
 public/            appli web (installable sur téléphone)
-test/test.js       tests de bout en bout (npm test), sans service externe
+test/test.js       tests de bout en bout (npm test), sans service externe ; TEST_DATABASE_URL=postgres://… npm test les rejoue sur Postgres
 ```
 
-Pour la lancer en local : `npm install`, puis `APP_SECRET=… INSTALL_CODE=… node server.js` et ouvrir http://localhost:10000.
+Pour la lancer en local : `npm install`, puis `APP_SECRET=… INSTALL_CODE=… node server.js` (ajoutez `DATABASE_URL=postgres://…` pour utiliser Postgres) et ouvrir http://localhost:10000.

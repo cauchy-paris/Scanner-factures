@@ -1,4 +1,4 @@
-// Scanner de factures — appli web (sans dépendance). Toute la logique métier est sur le serveur (/api).
+// AutoFacture — appli web (sans dépendance). Toute la logique métier est sur le serveur (/api).
 "use strict";
 (() => {
 const $ = (s, el) => (el || document).querySelector(s);
@@ -71,9 +71,10 @@ window.addEventListener("hashchange", () => route());
 async function route(){
   if (!TOKEN) return publicPage();
   if (!ME) { try { ME = await api("/api/moi"); } catch (e) { if (!TOKEN) return; app.innerHTML = '<div class="card note bad">' + esc(e.message) + "</div>"; return; } }
-  $("#top").hidden = false; $("#societe").textContent = ME.societe || "Scanner"; $("#qui").textContent = ME.user.nom + " · " + roleName(ME.user.role);
-  document.title = "Scanner · " + (ME.societe || "factures");
+  $("#top").hidden = false; $("#societe").textContent = ME.societe || "AutoFacture"; $("#qui").textContent = ME.user.nom + " · " + roleName(ME.user.role);
+  document.title = "AutoFacture · " + (ME.societe || "factures");
   nav(); app.onchange = null; app.onclick = null;
+  if (ME.user.deuxEtapesAActiver && !location.hash.startsWith("#compte")) { location.hash = "compte"; return; }
   const h = location.hash.slice(1) || "scanner", tab = h.split(/[/?]/)[0];
   const views = { scanner: viewScanner, depenses: viewDepenses, banque: viewBanque, traitements: viewTraitements, admin: viewAdmin, compte: viewCompte };
   const t = TABS.find(x => x[0] === tab);
@@ -90,10 +91,12 @@ async function publicPage(){
   const h = location.hash.slice(1);
   if (!etat.installe) return pageInstall();
   if (h === "inscription") return pageSignup(etat);
+  if (h === "oubli") return pageForgot();
+  if (h.startsWith("reinit=")) return pageReset(h.slice(7));
   return pageLogin(etat);
 }
 function pageInstall(){
-  app.innerHTML = '<div class="card narrow"><h1>Installation de Scanner</h1><p class="muted">Première ouverture : créez le compte administrateur de la société. Le code d\'installation est la variable <code>INSTALL_CODE</code> du serveur.</p>' +
+  app.innerHTML = '<div class="card narrow"><h1>Installation d\'AutoFacture</h1><p class="muted">Première ouverture : créez le compte administrateur de la société. Le code d\'installation est la variable <code>INSTALL_CODE</code> du serveur.</p>' +
     '<form id="f"><label>Code d\'installation</label><input name="code" required autocomplete="off"><label>Nom de la société</label><input name="societe" required>' +
     '<label>Votre nom</label><input name="nom" required autocomplete="name"><label>Votre adresse e-mail</label><input name="email" type="email" required autocomplete="email">' +
     '<label>Mot de passe (10 caractères minimum, lettres et chiffres)</label><input name="password" type="password" required minlength="10" autocomplete="new-password">' +
@@ -105,14 +108,51 @@ function pageInstall(){
   };
 }
 function pageLogin(etat){
-  app.innerHTML = '<div class="card narrow"><h1>' + esc(etat.societe || "Scanner") + '</h1><p class="muted">Connectez-vous pour déposer vos factures et tickets.</p>' +
+  app.innerHTML = '<div class="card narrow"><h1>' + esc(etat.societe || "AutoFacture") + '</h1><p class="muted">Connectez-vous pour déposer vos factures et tickets.</p>' +
     '<form id="f"><label>Adresse e-mail</label><input name="email" type="email" required autocomplete="username"><label>Mot de passe</label><input name="password" type="password" required autocomplete="current-password">' +
     '<div class="actions"><button class="primary">Se connecter</button><a class="btn" href="#inscription">Demander un compte</a></div><div id="msg"></div></form>' +
-    '<p class="muted small">Mot de passe oublié : demandez à l\'administrateur de vous en donner un nouveau.</p></div>';
+    '<p class="small"><a href="#oubli">Mot de passe oublié ?</a></p></div>';
+  const done = r => { setToken(r.token); ME = null; if (location.hash.length > 1) location.hash = ""; route(); };
   $("#f").onsubmit = async e => {
     e.preventDefault(); const b = Object.fromEntries(new FormData(e.target));
-    try { const r = await api("/api/connexion", { body: b }); setToken(r.token); ME = null; if (location.hash.length > 1) location.hash = ""; route(); }
+    try { const r = await api("/api/connexion", { body: b }); if (r.deuxEtapes) return pageCode(etat, r.defi, done); done(r); }
     catch (x) { $("#msg").innerHTML = '<p class="note ' + (x.code === "en_attente" ? "warn" : "bad") + '">' + esc(x.message) + "</p>"; }
+  };
+}
+// Deuxième étape : code à 6 chiffres de l'application d'authentification, ou un code de secours
+function pageCode(etat, defi, done){
+  app.innerHTML = '<div class="card narrow"><h1>Code de vérification</h1><p class="muted">Ouvrez votre application d\'authentification et saisissez le code à 6 chiffres affiché pour ' + esc(etat.societe || "AutoFacture") + '.</p>' +
+    '<form id="f"><label>Code</label><input name="code" required autocomplete="one-time-code" inputmode="numeric" maxlength="11" autofocus>' +
+    '<div class="actions"><button class="primary">Valider</button><a class="btn" href="#" id="back">Retour</a></div><div id="msg"></div></form>' +
+    '<p class="muted small">Téléphone perdu : saisissez un de vos codes de secours (format xxxxx-xxxxx), ou demandez à l\'administrateur de réinitialiser votre double authentification.</p></div>';
+  $("#back").onclick = e => { e.preventDefault(); route(); };
+  $("#f").onsubmit = async e => {
+    e.preventDefault();
+    try { done(await api("/api/connexion/code", { body: { defi, code: e.target.code.value } })); }
+    catch (x) { if (x.code === "defi_expire") { toast(x.message, 5000); return route(); } $("#msg").innerHTML = '<p class="note bad">' + esc(x.message) + "</p>"; e.target.code.select(); }
+  };
+}
+function pageForgot(){
+  app.innerHTML = '<div class="card narrow"><h1>Mot de passe oublié</h1><p class="muted">Saisissez votre adresse : si elle a un compte, vous recevrez un lien pour choisir un nouveau mot de passe (valable 1 heure).</p>' +
+    '<form id="f"><label>Adresse e-mail</label><input name="email" type="email" required autocomplete="username"><div class="actions"><button class="primary">Recevoir le lien</button><a class="btn" href="#">Retour</a></div><div id="msg"></div></form></div>';
+  $("#f").onsubmit = async e => {
+    e.preventDefault();
+    try { const r = await api("/api/mot-de-passe-oublie", { body: { email: e.target.email.value } });
+      $("#msg").innerHTML = r.envoiPossible ? '<p class="note ok">Si cette adresse a un compte, un e-mail vient de partir. Pensez à regarder dans les indésirables.</p>'
+        : '<p class="note warn">L\'envoi d\'e-mails n\'est pas encore configuré : demandez à l\'administrateur de vous donner un nouveau mot de passe.</p>'; }
+    catch (x) { $("#msg").innerHTML = '<p class="note bad">' + esc(x.message) + "</p>"; }
+  };
+}
+function pageReset(jeton){
+  app.innerHTML = '<div class="card narrow"><h1>Nouveau mot de passe</h1>' +
+    '<form id="f"><label>Nouveau mot de passe (10 caractères minimum, lettres et chiffres)</label><input name="p1" type="password" required minlength="10" autocomplete="new-password"><label>Confirmation</label><input name="p2" type="password" required minlength="10" autocomplete="new-password">' +
+    '<div class="actions"><button class="primary">Enregistrer</button></div><div id="msg"></div></form></div>';
+  $("#f").onsubmit = async e => {
+    e.preventDefault(); const v = Object.fromEntries(new FormData(e.target));
+    if (v.p1 !== v.p2) { $("#msg").innerHTML = '<p class="note bad">Les deux mots de passe sont différents.</p>'; return; }
+    try { await api("/api/reinitialiser", { body: { jeton: decodeURIComponent(jeton), motDePasse: v.p1 } });
+      app.innerHTML = '<div class="card narrow"><h1>Mot de passe changé</h1><p>Vous pouvez maintenant vous connecter avec votre nouveau mot de passe.</p><a class="btn primary" href="#">Se connecter</a></div>'; history.replaceState(null, "", location.pathname); }
+    catch (x) { $("#msg").innerHTML = '<p class="note bad">' + esc(x.message) + "</p>"; }
   };
 }
 function pageSignup(etat){
@@ -313,9 +353,50 @@ async function viewTraitements(){
 function viewCompte(){
   app.innerHTML = '<h1>Mon compte</h1><div class="card"><p><b>' + esc(ME.user.nom) + "</b> · " + esc(ME.user.email) + " · " + roleName(ME.user.role) + "</p></div>" +
     '<div class="card"><h3>Changer de mot de passe</h3><form id="pw"><label>Mot de passe actuel</label><input name="ancien" type="password" required autocomplete="current-password"><label>Nouveau mot de passe (10 caractères minimum, lettres et chiffres)</label><input name="nouveau" type="password" required minlength="10" autocomplete="new-password"><div class="actions"><button class="primary">Changer</button></div><div id="pmsg"></div></form></div>' +
+    '<div class="card" id="tfa"></div>' +
     '<div class="card"><button id="out">Se déconnecter</button></div>';
+  twoFactorCard($("#tfa"));
   $("#pw").onsubmit = async e => { e.preventDefault(); try { await api("/api/mot-de-passe", { body: Object.fromEntries(new FormData(e.target)) }); ME.user.doitChanger = false; e.target.reset(); $("#pmsg").innerHTML = '<p class="note ok">Mot de passe changé. Vos autres appareils sont déconnectés.</p>'; } catch (x) { $("#pmsg").innerHTML = '<p class="note bad">' + esc(x.message) + "</p>"; } };
   $("#out").onclick = async () => { try { await api("/api/deconnexion", { method: "POST" }); } catch (e) {} setToken(""); ME = null; location.hash = ""; route(); };
+}
+
+function showCodes(codes){
+  const d = $("#dlg"); $("#dlgForm").innerHTML = '<h2 style="margin-top:0">Codes de secours</h2><p>Gardez-les en lieu sûr (gestionnaire de mots de passe, papier). Chacun permet une connexion si vous n\'avez plus votre téléphone. Ils ne seront plus affichés.</p>' +
+    '<pre class="codes">' + codes.map(esc).join("\n") + '</pre><div class="actions"><button type="button" id="cpc">Copier</button><button value="close" class="primary">J\'ai noté mes codes</button></div>';
+  d.showModal(); $("#cpc").onclick = () => { navigator.clipboard && navigator.clipboard.writeText(codes.join("\n")); toast("Copié."); };
+}
+function twoFactorCard(el){
+  const u = ME.user;
+  if (u.deuxEtapes) {
+    el.innerHTML = '<h3>Double authentification</h3><p class="note ok">Activée : un code de votre application est demandé à chaque connexion. Codes de secours restants : ' + u.codesSecoursRestants + '.</p>' +
+      '<form id="t2"><div class="grid2"><div><label>Mot de passe</label><input name="motDePasse" type="password" required autocomplete="current-password"></div><div><label>Code actuel de l\'application</label><input name="code" required inputmode="numeric" autocomplete="one-time-code"></div></div>' +
+      '<div class="actions"><button name="a" value="codes">Nouveaux codes de secours</button><button name="a" value="off" class="danger">Désactiver</button></div><div id="tmsg"></div></form>';
+    let act = ""; $$("#t2 button").forEach(b => b.onclick = () => { act = b.value; });
+    $("#t2").onsubmit = async e => {
+      e.preventDefault(); const v = Object.fromEntries(new FormData(e.target));
+      try {
+        if (act === "codes") { const r = await api("/api/2fa/codes-secours", { body: v }); showCodes(r.codesSecours); ME.user.codesSecoursRestants = r.codesSecours.length; }
+        else { const r = await api("/api/2fa/desactiver", { body: v }); ME.user = r.user; toast("Double authentification désactivée."); }
+        twoFactorCard(el);
+      } catch (x) { $("#tmsg").innerHTML = '<p class="note bad">' + esc(x.message) + "</p>"; }
+    };
+    return;
+  }
+  el.innerHTML = '<h3>Double authentification</h3>' + (u.deuxEtapesAActiver ? '<p class="note warn">L\'administrateur demande la double authentification pour votre compte : activez-la pour continuer.</p>' : "") +
+    '<p class="muted small">En plus du mot de passe, un code à 6 chiffres affiché par une application de votre téléphone (Google Authenticator, Microsoft Authenticator, 1Password…).</p><div class="actions"><button class="primary" id="t2go">Activer</button></div><div id="t2box"></div>';
+  $("#t2go").onclick = async () => {
+    try {
+      const r = await api("/api/2fa/preparer", { method: "POST" });
+      $("#t2box").innerHTML = '<ol class="small"><li>Dans l\'application, ajoutez un compte en scannant ce code :</li></ol><img class="qr" alt="Code QR à scanner" src="' + esc(r.qr) + '">' +
+        '<p class="muted small">Ou saisissez la clé : <code>' + esc(r.secret) + '</code></p><form id="t2on"><label>Code à 6 chiffres affiché par l\'application</label><input name="code" required inputmode="numeric" autocomplete="one-time-code" maxlength="7"><div class="actions"><button class="primary">Confirmer</button></div><div id="tmsg"></div></form>';
+      $("#t2go").style.display = "none";
+      $("#t2on").onsubmit = async e => {
+        e.preventDefault();
+        try { const a = await api("/api/2fa/activer", { body: { code: e.target.code.value } }); const forced = ME.user.deuxEtapesAActiver; ME.user = a.user; showCodes(a.codesSecours); twoFactorCard(el); if (forced) { nav(); toast("Double authentification activée.", 4000); } }
+        catch (x) { $("#tmsg").innerHTML = '<p class="note bad">' + esc(x.message) + "</p>"; }
+      };
+    } catch (x) { toast(x.message, 5000); }
+  };
 }
 
 /* ---------- Administration ---------- */
@@ -344,14 +425,14 @@ async function adminUsers(el){
   const ST = { actif: "Actif", refuse: "Refusé", desactive: "Désactivé" };
   el.innerHTML = '<div class="card"><h3>Demandes en attente de validation</h3>' + (pend.length ? pend.map(u => '<div class="item"><div class="grow"><div class="name">' + esc(u.nom) + '</div><div class="muted small">' + esc(u.email) + " · demandé le " + frDate(u.creeLe) + (u.message ? " · « " + esc(u.message) + " »" : "") + '</div></div><div class="row" style="flex:0 0 auto">' + roleSel(u, "vrole") + '<button class="primary" data-act="valider" data-id="' + u.id + '">Valider</button><button class="danger" data-act="refuser" data-id="' + u.id + '">Refuser</button></div></div>').join("") : '<p class="muted">Aucune demande.</p>') + "</div>" +
     '<div class="card"><h3>Comptes</h3><p class="muted small">Utilisateur : dépose ses justificatifs et ne voit que les siens. Comptable : voit, corrige, lance les traitements et exporte. Administrateur : tout, plus les comptes et les raccordements.</p><div class="scroll"><table><thead><tr><th>Nom</th><th>Rôle</th><th>État</th><th class="hide-sm">Dernière connexion</th><th></th></tr></thead><tbody>' +
-    others.map(u => "<tr><td><b>" + esc(u.nom) + '</b><div class="muted small">' + esc(u.email) + "</div></td><td>" + (u.id === ME.user.id ? roleName(u.role) : roleSel(u, "crole")) + "</td><td>" + (ST[u.statut] || u.statut) + '</td><td class="hide-sm small">' + (u.derniereConnexion ? new Date(u.derniereConnexion).toLocaleString("fr-FR") : "—") + "</td><td>" +
-      (u.id === ME.user.id ? '<span class="muted small">vous</span>' : (u.statut === "actif" ? '<button class="link" data-act="desactiver" data-id="' + u.id + '">Désactiver</button>' : '<button class="link" data-act="reactiver" data-id="' + u.id + '">Réactiver</button>') + '<button class="link" data-act="motdepasse" data-id="' + u.id + '">Nouveau mot de passe</button><button class="link" data-act="supprimer" data-id="' + u.id + '">Supprimer</button>') + "</td></tr>").join("") + "</tbody></table></div></div>" +
+    others.map(u => "<tr><td><b>" + esc(u.nom) + '</b><div class="muted small">' + esc(u.email) + "</div></td><td>" + (u.id === ME.user.id ? roleName(u.role) : roleSel(u, "crole")) + "</td><td>" + (ST[u.statut] || u.statut) + (u.deuxEtapes ? ' <span class="pill ok" title="Double authentification activée">2FA</span>' : "") + '</td><td class="hide-sm small">' + (u.derniereConnexion ? new Date(u.derniereConnexion).toLocaleString("fr-FR") : "—") + "</td><td>" +
+      (u.id === ME.user.id ? '<span class="muted small">vous</span>' : (u.statut === "actif" ? '<button class="link" data-act="desactiver" data-id="' + u.id + '">Désactiver</button>' : '<button class="link" data-act="reactiver" data-id="' + u.id + '">Réactiver</button>') + '<button class="link" data-act="motdepasse" data-id="' + u.id + '">Nouveau mot de passe</button>' + (u.deuxEtapes ? '<button class="link" data-act="reinit2fa" data-id="' + u.id + '">Réinitialiser la 2FA</button>' : "") + '<button class="link" data-act="supprimer" data-id="' + u.id + '">Supprimer</button>') + "</td></tr>").join("") + "</tbody></table></div></div>" +
     '<div class="card"><h3>Créer un compte directement</h3><form id="nu" class="row"><div><label>Nom</label><input name="nom" required></div><div><label>E-mail</label><input name="email" type="email" required></div><div><label>Rôle</label><select name="role"><option value="utilisateur">Utilisateur</option><option value="comptable">Comptable</option><option value="admin">Administrateur</option></select></div><div style="flex:0 0 auto"><button class="primary">Créer</button></div></form><div id="numsg"></div></div>';
   const showPw = (u, pw) => { const d = $("#dlg"); $("#dlgForm").innerHTML = "<h2 style=\"margin-top:0\">Mot de passe provisoire</h2><p>Transmettez-le à " + esc(u.nom) + " (" + esc(u.email) + ") : il devra le changer à la première connexion.</p><div class=\"copy\"><input readonly value=\"" + esc(pw) + "\" id=\"pwv\"><button type=\"button\" id=\"cp\">Copier</button></div><div class=\"actions\"><button value=\"close\" class=\"primary\">Fermer</button></div>"; d.showModal(); $("#cp").onclick = () => { navigator.clipboard && navigator.clipboard.writeText(pw); toast("Copié."); }; };
   el.onclick = async e => {
     const b = e.target.closest("[data-act]"); if (!b) return;
     const id = b.dataset.id, act = b.dataset.act;
-    if ((act === "supprimer" || act === "refuser" || act === "desactiver") && !confirmInline(b)) return;
+    if ((act === "supprimer" || act === "refuser" || act === "desactiver" || act === "reinit2fa") && !confirmInline(b)) return;
     try {
       if (act === "supprimer") await api("/api/admin/utilisateurs/" + id, { method: "DELETE" });
       else {
@@ -447,13 +528,14 @@ function adminReglages(el, cfg){
     '<div><label>Délai avant « Non payée » (jours après la facture ou l\'échéance)</label><input name="delaiPaiement" type="number" min="0" max="120" value="' + esc(g.delaiPaiement) + '"></div></div>' +
     '<label class="check"><input type="checkbox" name="auto"' + (g.auto ? " checked" : "") + '>Traitement automatique chaque jour</label>' +
     '<label class="check"><input type="checkbox" name="preparerVirements"' + (g.preparerVirements ? " checked" : "") + '>Préparer une demande de virement Qonto pour chaque facture fournisseur non payée (à valider dans Qonto)</label>' +
+    '<div><label>Double authentification</label><select name="deuxEtapes">' + [["aucun", "Au choix de chacun"], ["admins", "Obligatoire pour les administrateurs"], ["tous", "Obligatoire pour tous"]].map(([k, l]) => '<option value="' + k + '"' + (g.deuxEtapes === k ? " selected" : "") + ">" + l + "</option>").join("") + "</select></div>" +
     '<h3 style="margin-top:16px">Comptes comptables (export des écritures)</h3><div class="grid2"><div><label>Journal</label><input name="journal" value="' + esc(g.comptes.journal) + '"></div><div><label>Fournisseurs</label><input name="fournisseur" value="' + esc(g.comptes.fournisseur) + '"></div><div><label>TVA déductible</label><input name="tvaC" value="' + esc(g.comptes.tva) + '"></div></div>' +
     '<h3 style="margin-top:16px">Catégories de dépenses</h3><p class="muted small">Une par ligne : nom ; compte de charge. La lecture automatique choisit la plus proche.</p><textarea name="cats" rows="12">' + esc(g.categories.map(c => c.nom + " ; " + c.compte).join("\n")) + "</textarea>" +
     '<div class="actions"><button class="primary">Enregistrer</button></div><div id="rmsg"></div></form>';
   $("#rg").onsubmit = async e => {
     e.preventDefault(); const v = Object.fromEntries(new FormData(e.target));
     const categories = v.cats.split("\n").map(l => l.split(";")).map(([n, c]) => ({ nom: (n || "").trim(), compte: (c || "").trim() })).filter(c => c.nom);
-    try { await saveCfg({ reglages: { racine: v.racine, heure: v.heure, joursMail: v.joursMail, delaiPaiement: v.delaiPaiement, auto: !!v.auto, preparerVirements: !!v.preparerVirements, categories, comptes: { journal: v.journal, fournisseur: v.fournisseur, tva: v.tvaC } } }, $("#rmsg")); } catch (x) {}
+    try { await saveCfg({ reglages: { racine: v.racine, heure: v.heure, joursMail: v.joursMail, delaiPaiement: v.delaiPaiement, auto: !!v.auto, preparerVirements: !!v.preparerVirements, deuxEtapes: v.deuxEtapes, categories, comptes: { journal: v.journal, fournisseur: v.fournisseur, tva: v.tvaC } } }, $("#rmsg")); } catch (x) {}
   };
 }
 

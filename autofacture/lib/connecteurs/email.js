@@ -8,7 +8,7 @@ const cfg = () => store.load().raccordements.compta;
 async function envoyerAchat(row, file){
   const to = cfg().email; if (!to) throw new Error("Adresse de collecte du logiciel comptable absente.");
   await mail.send({ to, subject: "Facture " + row.fournisseur + " " + (row.numero || "") + " du " + row.date.split("-").reverse().join("/"),
-    text: "Facture fournisseur envoyée par Scanner.\nFournisseur : " + row.fournisseur + "\nNuméro : " + (row.numero || "—") + "\nDate : " + row.date + "\nHT : " + row.ht.toFixed(2) + " €  TVA : " + row.tva.toFixed(2) + " €  TTC : " + row.ttc.toFixed(2) + " €\nCatégorie : " + (row.categorie || "—"),
+    text: "Facture fournisseur envoyée par AutoFacture.\nFournisseur : " + row.fournisseur + "\nNuméro : " + (row.numero || "—") + "\nDate : " + row.date + "\nHT : " + row.ht.toFixed(2) + " €  TVA : " + row.tva.toFixed(2) + " €  TTC : " + row.ttc.toFixed(2) + " €\nCatégorie : " + (row.categorie || "—"),
     attachments: [{ name: file.name, type: file.type, data: file.buf }] });
   return "envoyée à " + to;
 }

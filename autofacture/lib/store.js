@@ -39,7 +39,7 @@ function emptyDb(){
   return {
     version: 2,
     societe: { nom: "", siren: "", tva: "", adresse: "", alias: [] },
-    users: [], sessions: [], oauthStates: [],
+    users: [], sessions: [], oauthStates: [], reinits: [],
     raccordements: {
       ia: { apiKey: null, modele: "claude-opus-5-5" },
       stockage: { type: "interne" },          // interne | onedrive | gdrive
@@ -51,7 +51,7 @@ function emptyDb(){
     },
     reglages: {
       racine: "Comptabilité/Factures", heure: "07:30", auto: true, joursMail: 30, delaiPaiement: 7,
-      preparerVirements: false, categories: DEFAULT_CATEGORIES, comptes: { fournisseur: "401000", tva: "445660", journal: "ACH" },
+      preparerVirements: false, deuxEtapes: "aucun", categories: DEFAULT_CATEGORIES, comptes: { fournisseur: "401000", tva: "445660", journal: "ACH" },
     },
     depenses: [], documents: {}, mailsVus: {}, efactures: {}, releve: [], virements: {}, traitements: [], journal: [],
   };

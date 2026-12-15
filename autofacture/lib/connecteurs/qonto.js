@@ -82,7 +82,7 @@ async function fichierEfacture(id){
 
 // Demande de virement (à valider par un responsable dans Qonto, avec sa double authentification : rien ne part sans lui)
 async function preparerVirement({ iban, nom, montant, reference, note }){
-  const body = { request_multi_transfer: { note: note || "Préparé par Scanner", transfers: [{ amount: Math.abs(montant).toFixed(2), currency: "EUR",
+  const body = { request_multi_transfer: { note: note || "Préparé par AutoFacture", transfers: [{ amount: Math.abs(montant).toFixed(2), currency: "EUR",
     credit_iban: String(iban).replace(/\s+/g, ""), credit_account_name: String(nom).slice(0, 140), credit_account_currency: "EUR", reference: String(reference).slice(0, 140) }] } };
   const j = await qonto("/requests/multi_transfers", { method: "POST", headers: { "Content-Type": "application/json", "X-Qonto-Idempotency-Key": idem("vir:" + iban + ":" + montant + ":" + reference) }, body: JSON.stringify(body) });
   return (j.request_multi_transfer || {}).id || "";

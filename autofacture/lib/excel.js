@@ -15,7 +15,7 @@ const COLS = [
 ];
 
 async function build(rows, year){
-  const wb = new ExcelJS.Workbook(); wb.creator = "Scanner"; wb.created = new Date();
+  const wb = new ExcelJS.Workbook(); wb.creator = "AutoFacture"; wb.created = new Date();
   const sheet = (name, list) => {
     const ws = wb.addWorksheet(name, { views: [{ state: "frozen", ySplit: 1 }] });
     ws.columns = COLS.map(([h, , w]) => ({ header: h, width: w }));

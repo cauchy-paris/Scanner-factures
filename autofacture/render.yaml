@@ -1,0 +1,30 @@
+# Blueprint Render : le service AutoFacture (appli + API + traitement planifié) et sa base Postgres.
+# Render › New › Blueprint › choisir ce dépôt. Les secrets APP_SECRET et INSTALL_CODE sont générés automatiquement.
+databases:
+  - name: autofacture-db
+    plan: basic-256mb        # sauvegardes quotidiennes comprises ; à agrandir si besoin
+    region: frankfurt
+    postgresMajorVersion: "16"
+services:
+  - type: web
+    name: autofacture
+    runtime: node
+    plan: starter            # toujours allumé, pour le traitement automatique du matin
+    region: frankfurt
+    rootDir: .
+    buildCommand: npm ci --omit=dev
+    startCommand: node server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL          # base Postgres ci-dessus (données, comptes, fichiers du stockage interne)
+        fromDatabase:
+          name: autofacture-db
+          property: connectionString
+      - key: APP_SECRET            # clé de chiffrement des secrets : ne jamais la changer après l'installation
+        generateValue: true
+      - key: INSTALL_CODE          # code demandé à la première ouverture pour créer le compte administrateur
+        generateValue: true
+      - key: PUBLIC_URL            # adresse publique du service, ex. https://autofacture.onrender.com
+        sync: false
