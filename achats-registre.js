@@ -44,7 +44,8 @@ const isoJ = (d, n) => { const x = new Date(String(d || "").slice(0, 10) + "T12:
 async function opsQonto(r, avant, apres){
   const ttc = +r.ttc || 0, side = ttc < 0 ? "credit" : "debit";
   const d0 = /^\d{4}-\d{2}-\d{2}/.test(r.date || "") ? r.date : new Date().toISOString().slice(0, 10);
-  const j = await (await relay("/qonto/operations?side=" + side + "&from=" + isoJ(d0, -avant) + "&to=" + isoJ(d0, apres), await getToken())).json();
+  const fin = isoJ(d0, apres);   // Qonto refuse (400) une date de fin dans une année future : sans fin, il va jusqu'à aujourd'hui
+  const j = await (await relay("/qonto/operations?side=" + side + "&from=" + isoJ(d0, -avant) + (fin < new Date().toISOString().slice(0, 10) ? "&to=" + fin : ""), await getToken())).json();
   const four = String(r.fournisseur || "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 6);
   return (j.operations || []).map(o => Object.assign(o, { ecart: Math.abs(Math.abs(o.montant) - Math.abs(ttc)), jours: Math.abs((Date.parse(o.date) - Date.parse(d0 + "T12:00:00Z")) / 864e5),
     nomOk: !!four && String(o.libelle + " " + o.contrepartie).toLowerCase().replace(/[^a-z0-9]/g, "").includes(four) }))
