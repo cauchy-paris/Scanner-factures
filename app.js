@@ -870,6 +870,9 @@ function askRemove(rows){
   endSel("track"); endSel("od"); endSel("mail"); removeHist(rows.map(r => r.id));
 }
 let trackState = { rows: [], loading: false, at: 0, err: "" };
+// Décision déjà prise dans l'appli pour cet encart (achats-registre.js est chargé après app.js)
+function decidee(x){ const r = typeof arLigne === "function" ? arLigne(x) : null; return !!(r && arDecision(r)); }
+const DECIDEE = "✓ Décidée, appliquée au prochain passage";
 let qontoRows = null; // lignes « Qonto e-facture » du tableau, null tant que non lues
 function xlDate(v){ if (typeof v === "number") { const d = new Date(Math.round((v - 25569) * 86400000)); return d.toLocaleDateString("fr-FR", {timeZone: "UTC"}); } return String(v || ""); }
 function eur(v){ const n = +v; return isFinite(n) && v !== "" ? n.toLocaleString("fr-FR", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + " €" : String(v || ""); }
@@ -903,12 +906,12 @@ async function refreshTracking(){
           mailRows = vals.slice(1).filter(r => /gmail|mail/i.test(String(r[iSrc])) && +r[iTr] >= since && r[iName]).map(r => {
             const name = String(r[iName]).trim(), q = String(r[iQ] || "").trim();
             return { id: "mail:" + name, name, src: "mail", at: Math.round((+r[iTr] - 25569) * 86400000), where: "mail",
-              fournisseur: r[iF], ttc: r[iT], q, matched: /joint|déjà justifi/i.test(q) ? "ok" : /valider/i.test(q) ? "valider" : q ? "autre" : "",
+              fournisseur: r[iF], ttc: r[iT], q, matched: /joint|déjà justifi|non requis/i.test(q) ? "ok" : /valider/i.test(q) ? "valider" : q ? "autre" : "",
               motif: iMotif >= 0 ? String(r[iMotif] || "").trim() : "" };
           }).filter(r => !hiddenMail.has(r.id)).sort((a, b) => b.at - a.at);
         }
         if (iSrc >= 0) qontoRows = vals.slice(1).filter(r => /qonto e-facture/i.test(String(r[iSrc]))).map(r => ({
-          date: r[iD], dateTxt: xlDate(r[iD]), fournisseur: r[iF], numero: r[iN], ttc: r[iT], q: String(r[iQ] || "").trim(),
+          nom: String(r[iName] || "").trim(), date: r[iD], dateTxt: xlDate(r[iD]), fournisseur: r[iF], numero: r[iN], ttc: r[iT], q: String(r[iQ] || "").trim(),
           motif: iMotif >= 0 ? String(r[iMotif] || "").trim() : "" }))
           .sort((a, b) => (+b.date || 0) - (+a.date || 0));
       } catch(e) { /* tableau absent ou illisible : le rapprochement s'affiche « inconnu » */ }
@@ -920,7 +923,7 @@ async function refreshTracking(){
       const renamed = /^\d{8}_.+€TTC\.\w+$/.test(name);
       const where = /\/Fournisseurs\//.test(path) ? "classe" : /À vérifier/.test(path) ? "verifier" : it.missing ? "absent" : "attente";
       const q = qonto[name] || "";
-      const matched = /joint|déjà justifi/i.test(q) ? "ok" : /valider/i.test(q) ? "valider" : q ? "autre" : "";
+      const matched = /joint|déjà justifi|non requis/i.test(q) ? "ok" : /valider/i.test(q) ? "valider" : q ? "autre" : "";
       const motif = motifs[name] || (where === "verifier" ? "Rangé dans « À vérifier » : une vérification est nécessaire (détail dans le compte rendu Claude)." : where === "absent" ? "Fichier déplacé hors de portée ou supprimé." : "");
       return { ...h, name, webUrl: it.webUrl || h.webUrl, path, renamed, where, q, matched, motif };
     });
@@ -967,14 +970,14 @@ function renderQonto(){
   const list = $("qontoList"); list.textContent = "";
   if (qontoRows === null) { $("qontoInfo").textContent = trackState.loading ? "Mise à jour…" : ""; return; }
   const total = qontoRows.reduce((s, r) => s + (+r.ttc || 0), 0);
-  const aValider = qontoRows.filter(r => /valider/i.test(r.q)).length;
+  const aValider = qontoRows.filter(r => /valider/i.test(r.q) && !decidee(r)).length;
   $("qontoInfo").textContent = qontoRows.length
     ? qontoRows.length + " facture" + (qontoRows.length > 1 ? "s" : "") + " importée" + (qontoRows.length > 1 ? "s" : "") + " · " + eur(total) + " TTC" + (aValider ? " · " + aValider + " à valider dans Qonto" : "")
     : "Aucune facture électronique importée pour l'instant.";
   const hidden = new Set(store.get(qHideKey(), []));
   const visible = qontoRows.filter(r => !hidden.has(qKey(r)));
   const nHidden = qontoRows.length - visible.length;
-  const shown = visible.filter(r => !/joint|déjà justifi/i.test(r.q)).concat(visible.filter(r => /joint|déjà justifi/i.test(r.q)));
+  const shown = visible.filter(r => !/joint|déjà justifi|non requis/i.test(r.q)).concat(visible.filter(r => /joint|déjà justifi|non requis/i.test(r.q)));
   if (nHidden) {
     const back = document.createElement("button"); back.type = "button"; back.className = "btn ghost small"; back.style.alignSelf = "flex-start";
     back.textContent = nHidden > 1 ? "Réafficher les " + nHidden + " encadrés retirés" : "Réafficher l'encadré retiré";
@@ -1000,9 +1003,10 @@ function renderQonto(){
     };
     top.append(nm, qSel.on ? selBox("qonto", qKey(r), (r.fournisseur || "") + " " + eur(r.ttc), renderQonto) : del);
     const chips = document.createElement("div"); chips.className = "row";
-    chips.append(/joint|déjà justifi/i.test(r.q) ? chip("✓ Payée", "ok", r.q) : /valider/i.test(r.q) ? chip("… À valider", "warn", "À payer ou valider dans Qonto") : chip(r.q || "?", ""));
+    chips.append(/joint|déjà justifi|non requis/i.test(r.q) ? chip(/non requis/i.test(r.q) ? "✓ Validée" : "✓ Payée", "ok", r.q) : decidee(r) ? chip(DECIDEE, "busy") : /valider/i.test(r.q) ? chip("… À valider", "warn", "À payer ou valider dans Qonto") : chip(r.q || "?", ""));
     const when = document.createElement("div"); when.className = "hint"; when.textContent = r.dateTxt + (r.numero ? " · n° " + r.numero : "");
     el.append(top, chips); if (r.motif) el.append(motifLine(r.motif)); el.append(when); list.append(el);
+    if (!/joint|justifi/i.test(r.q) && typeof solveBox === "function") solveBox(el, { place: "qonto", key: qKey(r), nom: r.nom, numero: r.numero, ttc: r.ttc });
   }
   if (!qSel.on && shown.length > 15) { const more = document.createElement("div"); more.className = "hint"; more.textContent = "… et " + (shown.length - 15) + " autres dans le tableau des dépenses."; list.append(more); }
 }
@@ -1099,19 +1103,21 @@ function renderTrackList(kind, list, rows, empty){
     const chips = document.createElement("div"); chips.className = "row";
     if (r.src === "mail") {
       chips.append(chip("✉ Reçue par mail", "ok"), chip("✓ Traitée", "ok"));
-      chips.append(r.matched === "ok" ? chip("✓ Rapproché", "ok", r.q) : r.matched === "valider" ? chip("… Qonto à valider", "warn") : r.q ? chip(r.q, "") : chip("○ Rapprochement", ""));
+      chips.append(r.matched === "ok" ? chip("✓ Rapproché", "ok", r.q) : decidee({ nom: r.name }) ? chip(DECIDEE, "busy") : r.matched === "valider" ? chip("… Qonto à valider", "warn") : r.q ? chip(r.q, "") : chip("○ Rapprochement", ""));
     }
     else if (r.pending) chips.append(r.src === "onedrive" ? chip("En traitement", "") : chip("Envoyé", "ok"));
     else if (r.where === "absent") chips.append(chip("Introuvable", "warn", "Déplacé hors de portée ou supprimé"));
     else {
       chips.append(r.renamed ? chip("✓ Renommé", "ok") : chip("○ À renommer", ""));
       chips.append(r.where === "classe" ? chip("✓ Classé", "ok", r.path) : r.where === "verifier" ? chip("! À vérifier", "warn", r.path) : chip("○ À classer", ""));
-      chips.append(r.matched === "ok" ? chip("✓ Rapproché", "ok", r.q) : r.matched === "valider" ? chip("… Qonto à valider", "warn", "Validez le rattachement dans le fil Claude") : r.q ? chip(r.q, "") : chip("○ Rapprochement", ""));
+      chips.append(r.matched === "ok" ? chip("✓ Rapproché", "ok", r.q) : decidee({ nom: r.name }) ? chip(DECIDEE, "busy") : r.matched === "valider" ? chip("… Qonto à valider", "warn", "Validez le rattachement dans le fil Claude") : r.q ? chip(r.q, "") : chip("○ Rapprochement", ""));
     }
     const when = document.createElement("div"); when.className = "hint"; when.textContent = r.src === "mail" ? "Traitée par mail le " + new Date(r.at).toLocaleDateString("fr-FR") + (r.ttc !== undefined && r.ttc !== "" ? " · " + eur(r.ttc) : "") : (r.src === "onedrive" ? "Déposé dans OneDrive, traitement lancé le " : "Envoyé le ") + new Date(r.at).toLocaleString("fr-FR", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"});
     el.append(top, chips);
     if (r.motif) el.append(motifLine(r.motif));
-    el.append(when); list.append(el);
+    el.append(when);
+    if ((r.matched === "valider" || r.where === "verifier") && typeof solveBox === "function") solveBox(el, { place: kind, key: r.id, nom: r.name });
+    list.append(el);
   }
 }
 $("trackRefresh").onclick = $("mailRefresh").onclick = refreshTracking;

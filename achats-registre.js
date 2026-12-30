@@ -41,14 +41,42 @@ async function arItem(r){
   throw new Error("fichier de la facture introuvable dans OneDrive");
 }
 const isoJ = (d, n) => { const x = new Date(String(d || "").slice(0, 10) + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
-async function candidatsQonto(r, large){
+async function opsQonto(r, avant, apres){
   const ttc = +r.ttc || 0, side = ttc < 0 ? "credit" : "debit";
   const d0 = /^\d{4}-\d{2}-\d{2}/.test(r.date || "") ? r.date : new Date().toISOString().slice(0, 10);
-  const j = await (await relay("/qonto/operations?side=" + side + "&from=" + isoJ(d0, large ? -45 : -10) + "&to=" + isoJ(d0, large ? 60 : 30), await getToken())).json();
+  const j = await (await relay("/qonto/operations?side=" + side + "&from=" + isoJ(d0, -avant) + "&to=" + isoJ(d0, apres), await getToken())).json();
   const four = String(r.fournisseur || "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 6);
   return (j.operations || []).map(o => Object.assign(o, { ecart: Math.abs(Math.abs(o.montant) - Math.abs(ttc)), jours: Math.abs((Date.parse(o.date) - Date.parse(d0 + "T12:00:00Z")) / 864e5),
     nomOk: !!four && String(o.libelle + " " + o.contrepartie).toLowerCase().replace(/[^a-z0-9]/g, "").includes(four) }))
-    .sort((a, b) => (a.ecart > 0.009) - (b.ecart > 0.009) || b.nomOk - a.nomOk || a.ecart - b.ecart || a.jours - b.jours).slice(0, large ? 25 : 8);
+    .sort((a, b) => (a.ecart > 0.009) - (b.ecart > 0.009) || b.nomOk - a.nomOk || a.ecart - b.ecart || a.jours - b.jours);
+}
+async function candidatsQonto(r, large){ return (await opsQonto(r, large ? 45 : 10, large ? 60 : 30)).slice(0, large ? 25 : 8); }
+// Après une décision : toutes les listes qui montrent cette facture (registre, encarts Qonto / OneDrive / Gmail / Photos, accueil)
+function arRedraw(){ renderAchatsRegistre(); renderQonto(); renderTracking(); if (typeof accueilLoad === "function") accueilLoad(true); }
+const opTxt = o => (o.contrepartie || o.libelle) + " · " + new Date(o.date).toLocaleDateString("fr-FR") + " · " + eur(o.montant);
+// Une opération Qonto proposée, avec son bouton « Joindre »
+function arCand(r, o, infoSeule){
+  const it = document.createElement("div"); it.className = "cand";
+  const t = document.createElement("span"); t.textContent = opTxt(o);
+  it.append(t, " ");
+  if (o.ecart < 0.01) it.append(chip("même montant", "ok"), " ");
+  if (o.justificatifs) it.append(chip("déjà " + o.justificatifs + " justificatif" + (o.justificatifs > 1 ? "s" : ""), "warn"), " ");
+  if (!infoSeule) it.append(mkBtn("Joindre", async ev => {
+    if (!confirm("Joindre « " + (r.nom_fichier || r.fournisseur) + " » à " + (o.contrepartie || o.libelle) + " " + eur(o.montant) + " du " + new Date(o.date).toLocaleDateString("fr-FR") + " ?" + (o.justificatifs ? "\n\nAttention : cette opération a déjà un justificatif ; Qonto n'en ajoutera pas un second." : ""))) return;
+    ev.target.disabled = true; ev.target.textContent = "Envoi…";
+    try {
+      const item = await arItem(r);
+      const q = (await autoFile(QUEUE)) || { a_joindre: [] }; q.a_joindre = q.a_joindre || [];
+      if (!q.a_joindre.some(x => x.transaction_id === o.id && x.item_id === item.id))
+        q.a_joindre.push({ transaction_id: o.id, item_id: item.id, fichier: item.name, libelle: (o.contrepartie || o.libelle) + " " + eur(o.montant) + " du " + String(o.date).slice(0, 10), statut: "en attente", source: "appli (choix de Farid)", ajoute_le: new Date().toISOString() });
+      await saveAutoFile(QUEUE, q);
+      const res = await processQontoQueue(await getToken());
+      await saveDecision(r, { action: "joint", transaction_id: o.id, libelle: (o.contrepartie || o.libelle) + " " + eur(o.montant) + " du " + new Date(o.date).toLocaleDateString("fr-FR"), item_id: item.id });
+      if (res && res.errors && res.errors.length) alert("Décision notée, mais l'envoi à Qonto a échoué (nouvel essai à la prochaine ouverture) :\n" + res.errors.join("\n"));
+      arRedraw();
+    } catch(x) { alert("Rattachement impossible : " + (x.message || x)); ev.target.disabled = false; ev.target.textContent = "Joindre"; }
+  }));
+  return it;
 }
 function arActions(r, box){
   const wrap = document.createElement("div"); wrap.className = "dec";
@@ -57,14 +85,14 @@ function arActions(r, box){
     const p = document.createElement("div"); p.className = "motif";
     p.textContent = "Votre décision (" + new Date(d.decide_le).toLocaleDateString("fr-FR") + ") : " + (DEC_LIB[d.action] || d.action) + (d.raison ? " · " + d.raison : "") + (d.libelle ? " · " + d.libelle : "") + ". La routine l'appliquera au prochain passage (7 h 38 ou « Tout traiter »)." + (d.resultat ? " Dernier passage : " + d.resultat : "");
     const row = document.createElement("div"); row.className = "row";
-    if (d.action !== "joint") row.append(mkBtn("Annuler ma décision", async ev => { ev.target.disabled = true; try { await saveDecision(r, null); renderAchatsRegistre(); } catch(x) { alert("Annulation impossible : " + (x.message || x)); ev.target.disabled = false; } }));
+    if (d.action !== "joint") row.append(mkBtn("Annuler ma décision", async ev => { ev.target.disabled = true; try { await saveDecision(r, null); arRedraw(); } catch(x) { alert("Annulation impossible : " + (x.message || x)); ev.target.disabled = false; } }));
     wrap.append(p, row); return wrap;
   }
   const lab = document.createElement("div"); lab.className = "label"; lab.textContent = "Que faire de cette facture ?";
   const row = document.createElement("div"); row.className = "row";
   const panel = document.createElement("div"); panel.className = "decp";
   const show = el => { panel.textContent = ""; if (el) panel.append(el); };
-  const done = async (patch, btn) => { if (btn) btn.disabled = true; try { await saveDecision(r, patch); renderAchatsRegistre(); if (typeof accueilLoad === "function") accueilLoad(true); } catch(x) { alert("Enregistrement impossible : " + (x.message || x)); if (btn) btn.disabled = false; } };
+  const done = async (patch, btn) => { if (btn) btn.disabled = true; try { await saveDecision(r, patch); arRedraw(); } catch(x) { alert("Enregistrement impossible : " + (x.message || x)); if (btn) btn.disabled = false; } };
 
   row.append(mkBtn("Joindre à un paiement Qonto", async () => {
     const f = document.createElement("div"); f.className = "hint"; f.textContent = "Recherche des opérations Qonto proches (montant et date)…"; show(f);
@@ -73,27 +101,7 @@ function arActions(r, box){
       const out = document.createElement("div"); out.className = "cands";
       if (!cands.length) { const h = document.createElement("div"); h.className = "hint"; h.textContent = "Aucune opération Qonto trouvée sur la période."; out.append(h); }
       for (const o of cands) {
-        const it = document.createElement("div"); it.className = "cand";
-        const t = document.createElement("span"); t.textContent = (o.contrepartie || o.libelle) + " · " + new Date(o.date).toLocaleDateString("fr-FR") + " · " + eur(o.montant);
-        it.append(t, " ");
-        if (o.ecart < 0.01) it.append(chip("même montant", "ok"), " ");
-        if (o.justificatifs) it.append(chip("déjà " + o.justificatifs + " justificatif" + (o.justificatifs > 1 ? "s" : ""), "warn"), " ");
-        it.append(mkBtn("Joindre", async ev => {
-          if (!confirm("Joindre « " + (r.nom_fichier || r.fournisseur) + " » à " + (o.contrepartie || o.libelle) + " " + eur(o.montant) + " du " + new Date(o.date).toLocaleDateString("fr-FR") + " ?" + (o.justificatifs ? "\n\nAttention : cette opération a déjà un justificatif ; Qonto n'en ajoutera pas un second." : ""))) return;
-          ev.target.disabled = true; ev.target.textContent = "Envoi…";
-          try {
-            const item = await arItem(r);
-            const q = (await autoFile(QUEUE)) || { a_joindre: [] }; q.a_joindre = q.a_joindre || [];
-            if (!q.a_joindre.some(x => x.transaction_id === o.id && x.item_id === item.id))
-              q.a_joindre.push({ transaction_id: o.id, item_id: item.id, fichier: item.name, libelle: (o.contrepartie || o.libelle) + " " + eur(o.montant) + " du " + String(o.date).slice(0, 10), statut: "en attente", source: "appli (choix de Farid)", ajoute_le: new Date().toISOString() });
-            await saveAutoFile(QUEUE, q);
-            const res = await processQontoQueue(await getToken());
-            await saveDecision(r, { action: "joint", transaction_id: o.id, libelle: (o.contrepartie || o.libelle) + " " + eur(o.montant) + " du " + new Date(o.date).toLocaleDateString("fr-FR"), item_id: item.id });
-            if (res && res.errors && res.errors.length) alert("Décision notée, mais l'envoi à Qonto a échoué (nouvel essai à la prochaine ouverture) :\n" + res.errors.join("\n"));
-            renderAchatsRegistre(); if (typeof accueilLoad === "function") accueilLoad(true);
-          } catch(x) { alert("Rattachement impossible : " + (x.message || x)); ev.target.disabled = false; ev.target.textContent = "Joindre"; }
-        }));
-        out.append(it);
+        out.append(arCand(r, o));
       }
       if (!large) { const more = mkBtn("Élargir la recherche (±2 mois, montants différents)", async ev => { ev.target.disabled = true; try { show(await liste(true)); } catch(x) { alert(x.message || x); ev.target.disabled = false; } }); out.append(more); }
       return out;
@@ -129,6 +137,106 @@ function arActions(r, box){
   row.append(mkBtn("Ce n'est pas une facture", ev => { if (confirm("Écarter « " + (r.nom_fichier || r.fournisseur) + " » ?\n\nLa routine retirera la ligne du tableau et rangera le fichier dans _Automatisation/Mails non retenus (rien n'est supprimé).")) done({ action: "ecarter", raison: "pas une facture" }, ev.target); }));
   wrap.append(lab, row, panel);
   return wrap;
+}
+
+/* ---------- Encart déplié : le problème, ce que dit Qonto maintenant, et les actions ----------
+   Utilisé dans « Toutes les factures » et dans les encarts des onglets E-factures Qonto, OneDrive, Gmail et Photos. */
+const arListe = () => { if (arRows) return arRows; const d = typeof ac !== "undefined" && ac.data && ac.data.dep; return d ? (Array.isArray(d) ? d : d.lignes || d.rows || null) : null; };
+// Ligne de depenses.json d'un encart : par nom de fichier, sinon par n° et montant
+function arLigne(x){
+  const L = arListe(); if (!L) return null;
+  return (x.nom && L.find(r => r.nom_fichier === x.nom)) || (x.numero && L.find(r => String(r.numero) === String(x.numero) && Math.abs((+r.ttc || 0) - (+x.ttc || 0)) < 0.01)) || null;
+}
+async function arEnsure(){
+  const [data] = await Promise.all([arListe() ? null : autoFile(EXPENSES_JSON), arDecisions ? null : loadDecisions()]);
+  if (data) arRows = (Array.isArray(data) ? data : data.lignes || data.rows || []).filter(r => r && (r.fournisseur || r.ttc));   // arAt reste à 0 : le registre se relira entièrement
+}
+function arVirement(r){
+  const v = (virRows || []).find(v => /valider|attente|pending/i.test(v.statut || "") && r.numero && String(v.numero) === String(r.numero) && String(v.fournisseur).toUpperCase() === String(r.fournisseur).toUpperCase());
+  if (v) return v;
+  return /virement[^.;]*prépar/i.test(r.motif || "") && !/aucun virement/i.test(r.motif || "") ? { montant: null } : null;
+}
+// Recherche du problème sur Qonto, en lecture seule
+async function arDiagnostic(r, box){
+  const say = (t, cls) => { const p = document.createElement("div"); p.className = "diag " + (cls || ""); p.textContent = t; box.append(p); return p; };
+  box.textContent = "";
+  const v = arVirement(r);
+  if (v) {
+    say("Facture pas encore payée : un virement" + (v.montant ? " de " + eur(v.montant) : "") + " est préparé sur Qonto. Validez-le là-bas ; la facture passera en « Justifiée » une fois le paiement passé.", "warn");
+    const a = document.createElement("a"); a.className = "btn small primary"; a.href = QONTO_TRANSFERS_URL; a.target = "_blank"; a.rel = "noopener"; a.textContent = "Valider le virement sur Qonto";
+    const row = document.createElement("div"); row.className = "row"; row.append(a); box.append(row); return;
+  }
+  const wait = say("Vérification sur Qonto… (jusqu'à 1 minute si le service était en veille)");
+  let ops;
+  try { ops = await opsQonto(r, 45, 60); }
+  catch(e) { wait.textContent = "Vérification sur Qonto impossible : " + (e.message || e); wait.className = "diag err"; box.append(mkBtn("Réessayer", () => arDiagnostic(r, box))); return; }
+  wait.remove();
+  const liees = r.qonto_attachment_id ? ops.filter(o => (o.pieces || []).includes(r.qonto_attachment_id)) : [];
+  if (liees.length) {
+    const tot = Math.round(liees.reduce((s, o) => s + Math.abs(o.montant), 0) * 100) / 100, ecart = Math.round((Math.abs(+r.ttc || 0) - tot) * 100) / 100;
+    const n = liees.length, p = n > 1 ? n + " paiements" : "un paiement";
+    say("Cette facture est déjà jointe sur Qonto à " + p + " : " + liees.map(opTxt).join(" ; ") + ". " + (ecart ? "Total " + eur(tot) + " : il manque " + eur(Math.abs(ecart)) + (ecart < 0 ? " de facture." : " de paiement.") : "Total " + eur(tot) + ", égal à la facture : rien ne manque."), ecart ? "warn" : "ok");
+    if (!ecart) {
+      const b = mkBtn("C'est bon, valider la facture", async ev => { ev.target.disabled = true; try { await saveDecision(r, { action: "valider", raison: "déjà jointe sur Qonto à " + p + " : " + liees.map(opTxt).join(" ; ") }); arRedraw(); } catch(x) { alert("Enregistrement impossible : " + (x.message || x)); ev.target.disabled = false; } });
+      b.classList.add("primary"); const row = document.createElement("div"); row.className = "row"; row.append(b); box.append(row);
+    }
+    return;
+  }
+  const egal = ops.filter(o => o.ecart < 0.01), libres = egal.filter(o => !o.justificatifs), memeNom = ops.filter(o => o.nomOk && o.ecart >= 0.01);
+  const quoi = +r.ttc < 0 ? "remboursement" : "paiement", periode = " (45 jours avant à 60 jours après la facture)";
+  let props = [];
+  if (libres.length) { say(libres.length > 1 ? libres.length + " " + quoi + "s de ce montant sans justificatif : choisissez le bon." : "Un " + quoi + " de ce montant est sans justificatif sur Qonto. Si c'est le bon, joignez la facture.", "ok"); props = libres; }
+  else if (egal.length) { say("Un " + quoi + " de ce montant existe sur Qonto, mais il a déjà un justificatif : la facture est peut-être un doublon.", "warn"); props = egal; }
+  else {
+    say("Aucun " + quoi + " de " + eur(Math.abs(+r.ttc || 0)) + " sur Qonto" + periode + "." + (memeNom.length ? " Opérations du même fournisseur, avec un autre montant :" : +r.ttc < 0 ? " Avoir sans doute déduit d'une autre facture : dans ce cas, validez sans paiement Qonto." : " Payée en espèces ou avec un autre compte ? Validez sans paiement Qonto."), "warn");
+    props = memeNom;
+  }
+  for (const o of props.slice(0, 4)) box.append(arCand(r, o, o.justificatifs > 0));   // Qonto n'accepte pas de second justificatif par ce chemin
+}
+function arPanel(r){
+  const wrap = document.createElement("div"); wrap.className = "solvep";
+  const info = document.createElement("div"); info.className = "sub";
+  info.textContent = [r.fournisseur, r.numero ? "n° " + r.numero : "", String(r.date || "").slice(0, 10).split("-").reverse().join("/"), r.ht !== "" && r.ht != null ? eur(r.ht) + " HT" : "", r.tva !== "" && r.tva != null ? eur(r.tva) + " TVA" : "", eur(r.ttc) + " TTC", r.categorie].filter(Boolean).join(" · ");
+  const fb = mkBtn("Voir la facture", () => openJustif(r, fb)); fb.className = "btn ghost small piece p-fac";
+  const bar = document.createElement("div"); bar.className = "row pieces"; bar.append(fb);
+  wrap.append(info);
+  if (r.controle && !/^ok\b/i.test(String(r.controle))) { const c = document.createElement("div"); c.className = "diag err"; c.textContent = "Contrôle des montants : " + r.controle; wrap.append(c); }
+  wrap.append(bar);
+  if (arStatutBrut(r) === "ok") { const o = document.createElement("div"); o.className = "diag ok"; o.textContent = "Réglée depuis : « " + r.qonto + " » dans le tableau."; wrap.append(o); return wrap; }
+  // une ligne déjà justifiée sur Qonto mais au contrôle douteux n'a pas de paiement à chercher
+  if (!arDecision(r) && /valider/i.test(r.qonto || "")) { const dg = document.createElement("div"); dg.className = "diagbox"; wrap.append(dg); arDiagnostic(r, dg); }
+  wrap.append(arActions(r));
+  return wrap;
+}
+// Le panneau ouvert est gardé tel quel quand la liste se redessine (saisie en cours, résultat de la recherche)
+const arPanels = new Map();
+function arPanelFor(place, r){
+  const k = place + "|" + arKey(r), sig = JSON.stringify([r, arDecision(r), arVirement(r)]), c = arPanels.get(k);
+  if (c && c.sig === sig) return c.el;
+  const el = arPanel(r); arPanels.set(k, { sig, el }); return el;
+}
+/* Rend un encart « à valider » dépliable. x = { place, key, nom, numero, ttc, webUrl } */
+const solveOpen = new Set();
+function solveBox(el, x){
+  const k = x.place + "|" + x.key, d = document.createElement("details"); d.className = "solve"; d.open = solveOpen.has(k);
+  const sm = document.createElement("summary"), r0 = arLigne(x);
+  sm.textContent = r0 && arDecision(r0) ? "Voir ma décision" : "Voir le problème et résoudre";
+  const inner = document.createElement("div"); d.append(sm, inner);
+  const fill = async () => {
+    let r = arLigne(x);
+    if (!r || !arDecisions) {
+      inner.textContent = "Lecture du tableau…";
+      try { await arEnsure(); r = arLigne(x); } catch(e) { inner.textContent = "Tableau illisible : " + (e.message || e); return; }
+    }
+    inner.textContent = "";
+    if (r) { inner.append(arPanelFor(x.place, r)); return; }
+    inner.textContent = "Cette facture n'est pas encore dans le tableau des dépenses : elle pourra être résolue ici après le prochain traitement.";
+  };
+  d.ontoggle = () => { if (d.open) solveOpen.add(k); else solveOpen.delete(k); if (d.open && !inner.childNodes.length) fill(); };
+  if (d.open) fill();
+  el.classList.add("canopen");
+  el.onclick = ev => { if (!ev.target.closest("a,button,input,select,label,details") && !String(getSelection())) d.open = !d.open; };
+  el.append(d);
 }
 
 async function loadAchatsRegistre(force){
@@ -197,8 +305,12 @@ function renderAchatsRegistre(){
     const fb = document.createElement("button"); fb.type = "button"; fb.className = "btn ghost small piece p-fac"; fb.textContent = "Voir la facture"; fb.title = r.nom_fichier || "Ouvrir le justificatif";
     fb.onclick = () => openJustif(r, fb);
     bar.append(fb); body.push(bar);
-    if (arStatutBrut(r) !== "ok") body.push(arActions(r));
-    box.append(regItem("a:" + [r.fournisseur, r.numero, r.date, r.ttc].join("|"), head, eur(r.ttc), body));
+    const it = regItem("a:" + [r.fournisseur, r.numero, r.date, r.ttc].join("|"), head, eur(r.ttc), body);
+    if (arStatutBrut(r) !== "ok") {   // panneau (et recherche Qonto) seulement au dépliage
+      const rb = it.querySelector(".rb"), fill = () => { if (it.open && !rb.querySelector(".solvep")) { sub.remove(); bar.remove(); rb.append(arPanelFor("reg", r)); } };
+      fill(); it.addEventListener("toggle", fill);
+    }
+    box.append(it);
   }
   if (rows.length > 200) { const p = document.createElement("div"); p.className = "hint"; p.textContent = "200 premières lignes affichées : précisez la recherche ou les filtres."; box.append(p); }
   if (!rows.length) { const p = document.createElement("div"); p.className = "hint"; p.textContent = "Aucune facture ne correspond."; box.append(p); }

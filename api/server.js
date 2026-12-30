@@ -98,7 +98,7 @@ async function listOperations(from, side, to){
         const txt = [t.reference, t.label, t.note].filter(Boolean).join(" ");
         out.push({ id: t.id, montant: t.amount, date: t.settled_at || t.emitted_at || "", libelle: t.label || "", reference: t.reference || "", statut: t.status,
           factures: [...new Set((txt.match(/F-?\s?20\d{2}-\d{1,4}/gi) || []).map(x => x.toUpperCase().replace(/\s/g, "").replace(/^F-?(20\d{2})-0*(\d+)$/, (m, a, n) => "F-" + a + "-" + n.padStart(3, "0"))))],
-          rev: /\bREV\b/i.test(txt), justificatifs: (t.attachment_ids || []).length, contrepartie: t.clean_counterparty_name || "" });
+          rev: /\bREV\b/i.test(txt), justificatifs: (t.attachment_ids || []).length, pieces: t.attachment_ids || [], contrepartie: t.clean_counterparty_name || "" });
       }
       if (!(j.meta && j.meta.next_page)) break;
     }
