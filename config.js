@@ -14,5 +14,8 @@ window.SCANNER_CONFIG = {
   automationFolderId: "017P3ARQQAC45FNQBOS5GIWQLCH2Q5TZFV",
   // Page Qonto des demandes de virement à valider (bouton « Validation virement » de l'onglet Factures Qonto)
   qontoTransfersUrl: "https://app.qonto.com/organizations/groupe-cauchy-4607/requests/pending",
+  // Revalorisation Ville de Paris : dossier des factures de vente et tableau, {AAAA} = année du paiement
+  salesFolder: "Comptabilité/Exercice {AAAA}/Ventes/VILLE DE PARIS/{AAAA}",
+  salesTable: "Comptabilité/Exercice {AAAA}/Achats-Ventes {AAAA}.xlsx",
   autoFolderNote: "Ce dossier est traité automatiquement chaque matin à 7 h 38."
 };

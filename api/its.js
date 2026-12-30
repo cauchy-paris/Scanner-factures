@@ -106,9 +106,10 @@ function orderRows(html){
 // Recalcul fait par la fenêtre ITS à l'ouverture (calc_sous_totaux sur chaque ligne, puis calc_totaux)
 const r2 = x => Math.round((x + Number.EPSILON) * 100) / 100;
 const pf = v => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
-function recalc(pairs, rows){
+// « seules » : lignes à recalculer (à l'édition, ITS garde les lignes déjà enregistrées telles quelles)
+function recalc(pairs, rows, seules){
   const calc = rows.filter(r => "calc_ht" in r);
-  for (const r of calc) {
+  for (const r of seules || calc) {
     const qte = pf(r.qte), pvht = pf(r.pvht), remise = pf(r.remise), tva = pf(r.tva);
     const ht = r2((qte * pvht) - ((qte * pvht) * remise / 100)), tv = r2(ht * tva / 100), ttc = r2(ht + tv);
     r.calc_ht = String(ht); r.calc_tva = String(tv); r.calc_ttc = String(ttc);
@@ -182,6 +183,50 @@ class Its {
       if (out.length) break;
     }
     return out;
+  }
+  // Factures d'une année donnée (« Année de base » d'ITS), avec état, réglé et reste dû : sert à la revalorisation
+  async facturesAnnee(annee){
+    const out = [];
+    for (const r of (await this.json("_func/facture/task/liste.php?base_year=" + annee + "&offset=0")).data || []) {
+      const numero = (txt(r[2]).match(/F-\d{4}-\d+/) || [])[0]; if (!numero) continue;
+      const a = r[r.length - 1];
+      out.push({ numero, date: frDate(txt(r[3])), bc: txt(r[5]).replace(/\s+/g, ""), objet: txt(r[6]), etat: txt(r[7]), ht: num(txt(r[11])), tva: num(txt(r[12])), ttc: num(txt(r[13])), regle: num(txt(r[14])), reste: num(txt(r[15])), pdf: hrefWith(a, "facture_pdf"), id: attrOf(a, "btn_view", "data") });
+    }
+    return out;
+  }
+  // Fenêtre « Éditer : Facture » avec une ligne ajoutée en fin de tableau, comme le bouton « + Ligne » (corps vérifié champ par champ avec ITS)
+  async revaloBody(f, ecart){
+    const html = await this.post("_func/facture/view/edit.php", [["id", f.id]]);
+    const pairs = serializeArray(formFields(html)), rows = orderRows(html);
+    const get = n => (pairs.find(p => p[0] === n) || [])[1];
+    if (String(get("facture_id")) !== String(f.id)) throw new Error("fenêtre « Éditer facture » d'ITS inattendue pour " + f.numero);
+    if (String(get("is_avoir")) !== "0") throw new Error(f.numero + " est un avoir : pas de revalorisation");
+    const deja = rows.some(r => /revalo/i.test(r.designation || ""));
+    if (deja) return { deja, rows };
+    const taux = [...new Set(rows.filter(r => pf(r.qte) * pf(r.pvht) !== 0).map(r => pf(r.tva)))];
+    if (taux.length !== 1) throw new Error(f.numero + " a plusieurs taux de TVA : revalorisation à faire à la main dans ITS");
+    const ht = r2(ecart / (1 + taux[0] / 100)), tva = r2(ht * taux[0] / 100), ttc = r2(ht + tva);
+    const ligne = { designation: REVALO, qte: "1", pvht: ht.toFixed(2), remise: "0", tva: String(taux[0]), calc_ht: String(ht), calc_tva: String(tva), calc_ttc: String(ttc) };
+    let at = -1; pairs.forEach((p, i) => { if (p[0] === "facture_detail[calc_ttc][]") at = i; });
+    if (at < 0) throw new Error(f.numero + " : lignes de facture introuvables dans ITS");
+    pairs.splice(at + 1, 0, ["article", ""], ...["designation", "qte", "pvht", "remise", "tva", "calc_ht", "calc_tva", "calc_ttc"].map(k => ["facture_detail[" + k + "][]", ligne[k]]));
+    rows.push(ligne);
+    const totaux = recalc(pairs, rows, [ligne]);
+    return { deja, rows, pairs, totaux, ht, taux: taux[0], body: param(pairs) + "&" + param([["order", JSON.stringify(rows)]]) };
+  }
+  async reglementPairs(f, montant, date, reference){
+    const pairs = serializeArray(formFields(await this.post("_func/facture/view/reglement_facture.php", [["facture_id", f.id]])));
+    const get = n => (pairs.find(p => p[0] === n) || [])[1];
+    if (String(get("facture_id")) !== String(f.id) || !["reglement_date", "montant", "transaction_id"].every(n => pairs.some(p => p[0] === n))) throw new Error("fenêtre « Règlement » d'ITS inattendue pour " + f.numero);
+    if (!/virement/i.test(get("mode_paiement_label[]") || "")) throw new Error("le mode de paiement proposé par ITS pour " + f.numero + " n'est pas « Virement » : règlement à saisir à la main");
+    setField(pairs, "reglement_date", date); setField(pairs, "montant", montant.toFixed(2)); setField(pairs, "transaction_id", reference);
+    return pairs;
+  }
+  async envoyer(path, corps, quoi){
+    const t = await this.post(path, corps);
+    let j; try { j = JSON.parse(t); } catch(e) { throw new Error("ITS : réponse illisible (" + quoi + "), à vérifier dans ITS avant de relancer"); }
+    if (!(j.error === 0 || j.error === false)) throw new Error("ITS a refusé (" + quoi + ") : " + txt(j.message || "").slice(0, 200));
+    return j;
   }
   async devis(){
     const y = new Date().getFullYear(), out = [];
@@ -298,7 +343,58 @@ async function piece(s, kind, { facture, devis, intervention } = {}){
   return { nom, base64: (await s.pdf(url)).toString("base64") };
 }
 
+/* ---------- Revalorisation d'une facture payée par la Ville de Paris ----------
+   La Ville paie la facture révisée : l'écart payé − TTC devient une ligne « Revalorisation du marché », puis le règlement est saisi.
+   Jamais de ligne sans paiement, jamais deux lignes, jamais de règlement supprimé (règles de Farid). */
+const REVALO = "Revalorisation du marché", REVALO_MAX = 0.15, TOL = 0.05;
+const facKey = n => { const m = /F-?(20\d{2})-0*(\d+)/i.exec(String(n || "")); return m ? "F-" + m[1] + "-" + m[2] : ""; };
+// Diagnostic sans effet : que faut-il faire pour que la facture corresponde au total payé ?
+function diagRevalo(f, paye){
+  if (!f) return { etat: "verifier", motif: "facture introuvable dans ITS" };
+  if (/avoir/i.test(f.etat)) return { etat: "verifier", motif: "facture annulée par un avoir (" + f.etat + ")" };
+  if (!(f.ttc > 0)) return { etat: "verifier", motif: "montant de la facture illisible dans ITS" };
+  if (f.regle == null) return { etat: "verifier", motif: "montant déjà réglé illisible dans ITS" };
+  const ecart = r2(paye - f.ttc);
+  if (ecart < -TOL) return { etat: "verifier", ecart, motif: "payé " + fmt(-ecart) + " de moins que la facture" };
+  if (ecart > f.ttc * REVALO_MAX) return { etat: "verifier", ecart, motif: "écart de " + fmt(ecart) + " trop grand pour une revalorisation (plus de " + REVALO_MAX * 100 + " %)" };
+  const aRegler = r2(paye - f.regle);
+  if (aRegler < -TOL) return { etat: "verifier", ecart, motif: "ITS a déjà " + fmt(f.regle) + " de règlements, plus que le montant payé" };
+  return { etat: ecart > TOL ? "revaloriser" : aRegler > TOL ? "regler" : "ok", ecart, aRegler, motif: "" };
+}
+const fmt = n => Number(n).toFixed(2).replace(".", ",") + " €";
+// montant : ce virement ; paye : total des virements reçus pour cette facture (principal + complément éventuel)
+async function revaloriser(s, { numero, montant, paye, date, reference }, { verifier } = {}){
+  const key = facKey(numero), annee = (key.match(/20\d{2}/) || [])[0];
+  if (!key || !(montant > 0) || !(paye >= montant - 0.001) || !/^\d{4}-\d{2}-\d{2}$/.test(date || "") || !reference) throw Object.assign(new Error("Paiement ou facture invalide."), { status: 400 });
+  const lire = async () => (await s.facturesAnnee(annee)).find(x => facKey(x.numero) === key);
+  let f = await lire(); const avant = f && { ht: f.ht, tva: f.tva, ttc: f.ttc, regle: f.regle }, etapes = [];
+  let d = diagRevalo(f, paye);
+  if (d.etat === "verifier") throw Object.assign(new Error((f ? f.numero : numero) + " : " + d.motif + ". Rien n'a été modifié."), { status: 409 });
+  if (d.aRegler > montant + TOL) throw Object.assign(new Error(f.numero + " : un virement plus ancien n'est pas encore réglé dans ITS, traitez-le d'abord. Rien n'a été modifié."), { status: 409 });
+  let ligneHt = 0;
+  if (d.etat === "revaloriser") {
+    const b = await s.revaloBody(f, d.ecart);
+    if (b.deja) throw Object.assign(new Error(f.numero + " a déjà une ligne de revalorisation mais son TTC (" + fmt(f.ttc) + ") ne correspond pas au paiement (" + fmt(paye) + ") : à vérifier dans ITS. Rien n'a été modifié."), { status: 409 });
+    if (Math.abs(b.totaux.ttc - paye) > 0.02) throw Object.assign(new Error(f.numero + " : la facture revalorisée ferait " + fmt(b.totaux.ttc) + " pour " + fmt(paye) + " payés. Rien n'a été modifié."), { status: 409 });
+    if (verifier) return { ok: true, verifier: true, numero: f.numero, avant, ligneHt: b.ht, taux: b.taux, ttc: b.totaux.ttc, aRegler: d.aRegler };
+    await s.envoyer("_func/facture/task/edit.php", b.body, "ligne de revalorisation");
+    ligneHt = b.ht;
+    f = await lire();
+    if (!f || Math.abs(f.ttc - paye) > 0.02) throw new Error("ligne de revalorisation envoyée, mais ITS affiche " + (f ? fmt(f.ttc) : "?") + " au lieu de " + fmt(paye) + " : à vérifier dans ITS");
+    etapes.push("ligne « " + REVALO + " » de " + fmt(ligneHt) + " HT ajoutée : " + fmt(avant.ttc) + " → " + fmt(f.ttc) + " TTC");
+  } else if (verifier) return { ok: true, verifier: true, numero: f.numero, avant, ligneHt: 0, ttc: f.ttc, aRegler: d.aRegler };
+  const aRegler = r2(paye - (f.regle || 0));
+  if (aRegler > TOL) {
+    await s.envoyer("_func/facture/task/reglement_facture.php", await s.reglementPairs(f, aRegler, date, reference), "règlement");
+    f = await lire();
+    if (!f || Math.abs((f.regle || 0) - paye) > 0.02) throw new Error("règlement envoyé, mais ITS affiche " + (f ? fmt(f.regle || 0) : "?") + " réglés au lieu de " + fmt(paye) + " : à vérifier dans ITS");
+    etapes.push("règlement de " + fmt(aRegler) + " enregistré dans ITS");
+  }
+  if (!etapes.length) etapes.push("ITS était déjà à jour");
+  return { ok: true, numero: f.numero, bc: f.bc, date: f.date, avant, ligneHt, ht: f.ht, tva: f.tva, ttc: f.ttc, regle: f.regle, modifie: ligneHt > 0, etapes, pdf: (await s.pdf(f.pdf)).toString("base64") };
+}
+
 const sessions = new Map();
 function session(email, mdp){ const k = email + "\n" + mdp; if (!sessions.has(k)) sessions.set(k, new Its(email, mdp)); return sessions.get(k); }
 
-module.exports = { Its, session, analyse, facturer, piece, formFields, serializeArray, orderRows, recalc, param, tokenize, jqData };
+module.exports = { Its, session, analyse, facturer, piece, revaloriser, diagRevalo, facKey, formFields, serializeArray, orderRows, recalc, param, tokenize, jqData };
