@@ -77,7 +77,7 @@ async function accueilLoad(force){
     if (dec !== undefined) arDecisions = (dec && dec.decisions) || {};   // décisions déjà prises dans l'appli : plus « à faire »
     ac.data = { dep, bc, vir, qq, dq, files }; ac.at = Date.now();
   } finally { ac.busy = false; $("acRefresh").disabled = false; }
-  renderAccueil();
+  renderAccueil(); renderQonto(); renderTracking();   // encarts : statut « Décidée » à jour
 }
 function accueilItems(){
   const D = ac.data || {}, groups = [];
