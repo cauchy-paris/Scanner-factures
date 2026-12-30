@@ -878,6 +878,15 @@ let qontoRows = null; // lignes « Qonto e-facture » du tableau, null tant que 
 function xlDate(v){ if (typeof v === "number") { const d = new Date(Math.round((v - 25569) * 86400000)); return d.toLocaleDateString("fr-FR", {timeZone: "UTC"}); } return String(v || ""); }
 function eur(v){ const n = +v; return isFinite(n) && v !== "" ? n.toLocaleString("fr-FR", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + " €" : String(v || ""); }
 
+// Fichier mis de côté par la routine (_Automatisation/Mails non retenus) : son nom dit pourquoi.
+// « Doublon (déjà classée : 20261218_AMAZON_40,50€TTC.pdf) - invoice (2).pdf » → la facture existe déjà, on montre celle qui est rangée.
+function misDeCote(name, path){
+  if (!/\/Mails non retenus(\/|$)/.test(path)) return null;
+  const m = /^(Doublon|Non facture)\b\s*(?:\((.*?)\) - )?(.*)$/i.exec(name) || [];
+  const doublon = /^doublon/i.test(m[1] || ""), raison = m[2] || "";
+  const cible = (/\d{8}_.+?€TTC[^)]*?\.\w+/.exec(raison) || [""])[0];
+  return { doublon, raison, cible, origine: m[3] || name };
+}
 async function refreshTracking(){
   if (!auth.signedIn || trackState.loading) return;
   const hist = loadHist();
@@ -922,6 +931,14 @@ async function refreshTracking(){
       const path = it.parentReference && it.parentReference.path ? decodeURIComponent(it.parentReference.path.replace(/^.*root:/, "")) : "";
       const name = it.name || h.name;
       const renamed = /^\d{8}_.+€TTC\.\w+$/.test(name);
+      const cote = misDeCote(name, path);
+      if (cote) {
+        const q = cote.cible ? qonto[cote.cible] || "" : "";
+        return { ...h, name: cote.origine, webUrl: it.webUrl || h.webUrl, path, renamed: false, where: cote.doublon ? "doublon" : "ecarte", q, cible: cote.cible,
+          matched: /joint|déjà justifi|non requis/i.test(q) ? "ok" : "", motif: cote.doublon
+            ? "Cette facture était déjà rangée et au tableau" + (cote.cible ? " sous le nom « " + cote.cible + " »" : "") + ". Le fichier envoyé en double a été mis de côté : rien à refaire."
+            : "Mis de côté, pas une facture" + (cote.raison ? " (" + cote.raison + ")" : "") + "." };
+      }
       const where = /\/Fournisseurs\//.test(path) ? "classe" : /À vérifier/.test(path) ? "verifier" : it.missing ? "absent" : "attente";
       const q = qonto[name] || "";
       const matched = /joint|déjà justifi|non requis/i.test(q) ? "ok" : /valider/i.test(q) ? "valider" : q ? "autre" : "";
@@ -1108,6 +1125,11 @@ function renderTrackList(kind, list, rows, empty){
     }
     else if (r.pending) chips.append(r.src === "onedrive" ? chip("En traitement", "") : chip("Envoyé", "ok"));
     else if (r.where === "absent") chips.append(chip("Introuvable", "warn", "Déplacé hors de portée ou supprimé"));
+    else if (r.where === "doublon") {
+      chips.append(chip("✓ Déjà classée", "ok", "Facture déjà rangée et au tableau : ce fichier est un doublon"));
+      if (r.matched === "ok") chips.append(chip("✓ Rapproché", "ok", r.q));
+    }
+    else if (r.where === "ecarte") chips.append(chip("Écarté : pas une facture", "warn", r.path));
     else {
       chips.append(r.renamed ? chip("✓ Renommé", "ok") : chip("○ À renommer", ""));
       chips.append(r.where === "classe" ? chip("✓ Classé", "ok", r.path) : r.where === "verifier" ? chip("! À vérifier", "warn", r.path) : chip("○ À classer", ""));
@@ -1115,7 +1137,7 @@ function renderTrackList(kind, list, rows, empty){
     }
     const when = document.createElement("div"); when.className = "hint"; when.textContent = r.src === "mail" ? "Traitée par mail le " + new Date(r.at).toLocaleDateString("fr-FR") + (r.ttc !== undefined && r.ttc !== "" ? " · " + eur(r.ttc) : "") : (r.src === "onedrive" ? "Déposé dans OneDrive, traitement lancé le " : "Envoyé le ") + new Date(r.at).toLocaleString("fr-FR", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"});
     el.append(top, chips);
-    if (r.motif) el.append(motifLine(r.motif));
+    if (r.motif) { const ml = motifLine(r.motif); if (r.where === "doublon") ml.textContent = r.motif; el.append(ml); }
     el.append(when);
     if ((r.matched === "valider" || r.where === "verifier") && typeof solveBox === "function") solveBox(el, { place: kind, key: r.id, nom: r.name });
     list.append(el);
