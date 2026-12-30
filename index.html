@@ -205,11 +205,11 @@ body[data-tab="gmail"]{--accent:var(--c-gmail);--accent-soft:var(--c-gmail-soft)
 body[data-tab="ventes"],body[data-tab="revalo"]{--accent:var(--c-ventes);--accent-soft:var(--c-ventes-soft)}
 body[data-tab="afaire"],body[data-tab="accueil"]{--accent:var(--c-afaire);--accent-soft:var(--c-afaire-soft)}
 body[data-tab="banque"]{--accent:var(--c-qonto);--accent-soft:var(--c-qonto-soft)}
-.subtabs{grid-template-columns:repeat(5,1fr);margin-top:-6px;background:transparent;padding:0}
+.subtabs{grid-template-columns:repeat(6,1fr);margin-top:-6px;background:transparent;padding:0}
 #rvList .rh{white-space:normal}
 .subtabs2{grid-template-columns:repeat(2,1fr)!important}.regbar.rvbar{grid-template-columns:1fr auto auto}@media (max-width:600px){.regbar.rvbar{grid-template-columns:1fr 1fr}}
 .subtabs button{font-weight:500;font-size:14px;padding:7px 6px}
-body:not([data-group="ventes"]) .tab-gventes,body:not([data-tab="revalo"]) .tab-revalo,body:not([data-group="achats"]) .tab-achats,body:not([data-tab="afaire"]) .tab-afaire,body:not([data-tab="accueil"]) .tab-accueil,body:not([data-tab="banque"]) .tab-banque,body:not([data-tab="registre"]) .tab-registre{display:none!important}
+body:not([data-group="ventes"]) .tab-gventes,body:not([data-tab="revalo"]) .tab-revalo,body:not([data-group="achats"]) .tab-achats,body:not([data-tab="afaire"]) .tab-afaire,body:not([data-tab="accueil"]) .tab-accueil,body:not([data-tab="banque"]) .tab-banque,body:not([data-tab="registre"]) .tab-registre,body:not([data-tab="sites"]) .tab-sites{display:none!important}
 .regbar.ar{grid-template-columns:2fr repeat(5,minmax(0,1fr))}@media (max-width:900px){.regbar.ar{grid-template-columns:1fr 1fr}.regbar.ar input{grid-column:1/-1}}
 .todo{display:flex;flex-direction:column;gap:8px}
 .todo a.trow{display:flex;flex-direction:row;align-items:center;text-align:left;gap:12px;text-decoration:none;color:inherit;cursor:pointer}
@@ -324,6 +324,7 @@ details.solve>summary::-webkit-details-marker{display:none}details.solve>summary
     <button type="button" role="tab" id="tabGmail" data-tab="gmail" aria-controls="mailBox" aria-selected="false">Mails Gmail</button>
     <button type="button" role="tab" id="tabQonto" data-tab="qonto" aria-controls="qontoBox" aria-selected="false">E-factures Qonto</button>
     <button type="button" role="tab" id="tabRegistre" data-tab="registre" aria-controls="achRegBox" aria-selected="false">Toutes les factures</button>
+    <button type="button" role="tab" id="tabSites" data-tab="sites" aria-controls="sitesBox" aria-selected="false">Sites fournisseurs</button>
   </nav>
 
   <nav class="tabs subtabs subtabs2 tab-gventes" id="subtabsVentes" role="tablist" aria-label="Ventes">
@@ -379,6 +380,13 @@ details.solve>summary::-webkit-details-marker{display:none}details.solve>summary
     </div>
     <div class="hint" id="arCount">…</div>
     <div class="reglist" id="arList"></div>
+  </section>
+
+  <section class="track tab-sites" id="sitesBox" hidden aria-labelledby="siTitle">
+    <div class="qhead"><div class="label" id="siTitle">Factures à récupérer sur les sites fournisseurs</div><button class="btn ghost small" id="siRefresh" type="button">Actualiser</button></div>
+    <div class="hint">Paiements Qonto sans facture. Ouvrez le site, téléchargez la facture, puis ajoutez-la ici : elle est jointe au paiement Qonto et rangée au prochain traitement.</div>
+    <div class="ibcount" id="siCount" role="status">…</div>
+    <div class="acgroups" id="siList"></div>
   </section>
 
   <section class="track tab-banque" id="banqueBox" hidden aria-labelledby="bqTitle">
@@ -699,6 +707,7 @@ details.solve>summary::-webkit-details-marker{display:none}details.solve>summary
 <script src="ventes.js"></script>
 <script src="revalo.js"></script>
 <script src="achats-registre.js"></script>
+<script src="sites.js"></script>
 <script src="accueil.js"></script>
 <script>
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
