@@ -363,13 +363,18 @@ function diagRevalo(f, paye){
 }
 const fmt = n => Number(n).toFixed(2).replace(".", ",") + " €";
 // montant : ce virement ; paye : total des virements reçus pour cette facture (principal + complément éventuel)
-async function revaloriser(s, { numero, montant, paye, date, reference }, { verifier } = {}){
+// joindre : facture d'avant 2026, on ne fait que renvoyer son PDF ; reprise : la ligne a été ajoutée par l'appli lors d'un essai interrompu, le règlement reste à saisir
+async function revaloriser(s, { numero, montant, paye, date, reference }, { verifier, joindre, reprise } = {}){
   const key = facKey(numero), annee = (key.match(/20\d{2}/) || [])[0];
   if (!key || !(montant > 0) || !(paye >= montant - 0.001) || !/^\d{4}-\d{2}-\d{2}$/.test(date || "") || !reference) throw Object.assign(new Error("Paiement ou facture invalide."), { status: 400 });
   const lire = async () => (await s.facturesAnnee(annee)).find(x => facKey(x.numero) === key);
   let f = await lire(); const avant = f && { ht: f.ht, tva: f.tva, ttc: f.ttc, regle: f.regle }, etapes = [];
   let d = diagRevalo(f, paye);
   if (d.etat === "verifier") throw Object.assign(new Error((f ? f.numero : numero) + " : " + d.motif + ". Rien n'a été modifié."), { status: 409 });
+  const rendre = async (ligneHt, etapes) => ({ ok: true, numero: f.numero, bc: f.bc, date: f.date, avant, ligneHt, ht: f.ht, tva: f.tva, ttc: f.ttc, regle: f.regle, modifie: ligneHt > 0, etapes, pdf: (await s.pdf(f.pdf)).toString("base64") });
+  // déjà revalorisée dans ITS : on n'y touche plus, même s'il y manque le règlement (règle de Farid du 30/12/2026)
+  const intacte = joindre ? "ITS laissé tel quel" : d.etat === "regler" && !reprise && (await s.revaloBody(f, 0)).deja ? "facture déjà revalorisée : ITS laissé tel quel, règlement de " + fmt(d.aRegler) + " non saisi" : "";
+  if (intacte) return verifier ? { ok: true, verifier: true, numero: f.numero, avant, ligneHt: 0, ttc: f.ttc, aRegler: 0 } : rendre(0, [intacte]);
   if (d.aRegler > montant + TOL) throw Object.assign(new Error(f.numero + " : un virement plus ancien n'est pas encore réglé dans ITS, traitez-le d'abord. Rien n'a été modifié."), { status: 409 });
   let ligneHt = 0;
   if (d.etat === "revaloriser") {
@@ -391,7 +396,7 @@ async function revaloriser(s, { numero, montant, paye, date, reference }, { veri
     etapes.push("règlement de " + fmt(aRegler) + " enregistré dans ITS");
   }
   if (!etapes.length) etapes.push("ITS était déjà à jour");
-  return { ok: true, numero: f.numero, bc: f.bc, date: f.date, avant, ligneHt, ht: f.ht, tva: f.tva, ttc: f.ttc, regle: f.regle, modifie: ligneHt > 0, etapes, pdf: (await s.pdf(f.pdf)).toString("base64") };
+  return rendre(ligneHt, etapes);
 }
 
 const sessions = new Map();
