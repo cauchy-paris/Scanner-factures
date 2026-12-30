@@ -87,6 +87,7 @@ async function attachToTransaction(id, buf, type, name, force, unique){
 async function listEncaissements(from){ return listOperations(from, "credit"); }
 // Opérations Qonto (crédit ou débit) entre deux dates, lecture seule : sert aussi à proposer le paiement à joindre à une facture d'achat
 async function listOperations(from, side, to){
+  if (to && to.slice(0, 10) >= new Date().toISOString().slice(0, 10)) to = "";   // Qonto répond 400 si l'année de fin est future ; inutile de borner après aujourd'hui
   const org = await qonto("/organization");
   const comptes = ((org.organization || {}).bank_accounts || []).filter(b => b.status !== "closed");
   const out = [];
