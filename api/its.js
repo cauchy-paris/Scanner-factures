@@ -196,7 +196,7 @@ class Its {
   }
   // Fenêtre « Éditer : Facture » avec une ligne ajoutée en fin de tableau, comme le bouton « + Ligne » (corps vérifié champ par champ avec ITS)
   async revaloBody(f, ecart){
-    const html = await this.post("_func/facture/view/edit.php", [["id", f.id]]);
+    const html = await this.post("_func/facture/view/edit.php", [["facture_id", f.id]]);
     const pairs = serializeArray(formFields(html)), rows = orderRows(html);
     const get = n => (pairs.find(p => p[0] === n) || [])[1];
     if (String(get("facture_id")) !== String(f.id)) throw new Error("fenêtre « Éditer facture » d'ITS inattendue pour " + f.numero);
