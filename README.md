@@ -74,3 +74,14 @@ Points d'entrée (jeton Microsoft d'un compte autorisé, comme les autres) :
 - **ITS par l'assistant** (secours, sans configuration serveur) : « Ouvrir ITS » ouvre un onglet ITS ; le favori **Assistant ITS** (`its-assistant.js`, à glisser une fois dans la barre des favoris) s'y exécute avec la session ITS de l'utilisateur et ne parle qu'à la page Scanner qui l'a ouvert. Il lit devis et factures, compare chaque BC à son devis et, sur demande, passe le devis en « Accepté » puis crée la facture avec la fenêtre « Créer facture » d'ITS (champ Bon de commande).
 - **Facturer et déposer** (clic + confirmation, montants validés par l'utilisateur) : facture ITS → contrôles (HT + TVA = TTC, écart BC ≤ 0,02 €) → dossier `Facture/A envoyer/F-AAAA-NNN - <objet>` (facture, devis, BC, jamais d'écrasement, dossier existant réutilisé) → dépôt par `POST /chorus/deposer` (code Chorus inchangé, anti-doublon) → dossier déplacé dans `En attente de paiement`.
 - Le certificat de dépôt reste à récupérer sur le site Chorus Pro. Les BC scannés (image), à plusieurs devis ou sans devis sont signalés et se facturent à la main.
+
+## Ventes › Revalorisation (`revalo.js`)
+
+La Ville de Paris paie les factures révisées. L'onglet liste les virements SGC reçus sur Qonto, les rapproche des factures ITS (n° lu dans la référence) et, sur clic + confirmation, enchaîne :
+
+1. **ITS** (`POST /its/revaloriser`) : ligne « Revalorisation du marché » = payé − TTC (HT au taux de la facture), puis règlement (virement, date et référence Qonto). Le relais relit lui-même le virement sur Qonto, contrôle avant d'écrire et relit ITS après chaque écriture. `verifier: true` = contrôle à blanc.
+2. **Qonto** : PDF à jour joint au virement (`/qonto/attach?force=1&unique=1`), sans retirer l'existant.
+3. **OneDrive** : `AAAAMMJJ_VILLE DE PARIS_MONTANT€TTC.pdf` dans `salesFolder`.
+4. **Tableau** : ligne « Vente » ajoutée (ou mise à jour) dans `salesTable`, tableau « Mouvements », par l'API Excel de Graph (le classeur n'est pas réécrit).
+
+Refusé sans rien modifier : facture introuvable ou annulée par un avoir, paiement inférieur à la facture, écart de plus de 15 %, plusieurs taux de TVA, ligne de revalorisation déjà présente avec un autre total. Référence tronquée par la Ville : la bonne facture se choisit dans la ligne. Les factures 2025 et avant ne sont pas régularisées. Registre `_Automatisation/revalorisations.json` : relancer reprend à l'étape manquante. `POST /its/revalo-paiements` (`{ blob, from, choix }`) : liste en lecture seule.

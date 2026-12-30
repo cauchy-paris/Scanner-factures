@@ -69,9 +69,11 @@ async function qonto(path, opts){
 
 // Joint un justificatif (corps brut envoyé par l'appli) à une opération Qonto, sauf si elle en a déjà un
 const ATTACH_TYPES = ["application/pdf", "image/jpeg", "image/png"];
-async function attachToTransaction(id, buf, type, name, force){
+async function attachToTransaction(id, buf, type, name, force, unique){
   const t = (await qonto("/transactions/" + id)).transaction || {};
   const existing = t.attachment_ids || [];
+  // unique : ajoute à côté des justificatifs existants, sauf si un fichier du même nom y est déjà (relance après une coupure)
+  if (unique) for (const a of existing) if (((await qonto("/attachments/" + a)).attachment || {}).file_name === name) return { status: "deja", count: existing.length };
   if (existing.length && !force) return { status: "deja", count: existing.length };
   const fd = new FormData();
   fd.append("file", new Blob([buf], { type }), name);
@@ -104,6 +106,49 @@ async function listOperations(from, side, to){
     }
   }
   return out;
+}
+/* ---------- Revalorisation : virements reçus de la Ville de Paris (SGC) rapprochés des factures ITS ---------- */
+const parisDay = d => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Paris" }).format(new Date(d));
+const estVille = t => t.statut === "completed" && /\bSGC\b|VILLE DE PARIS/i.test(t.libelle + " " + t.contrepartie + " " + t.reference);
+// n° de facture lu dans la référence (F-2026-152B, F-2026-190/REV… → F-2026-152, F-2026-190) ; « choix » = facture désignée par l'utilisateur
+const facturesDe = (t, choix) => choix && choix[t.id] ? [its.facKey(choix[t.id])] : [...new Set(t.factures.map(its.facKey))];
+const cents = x => Math.round(x * 100) / 100;
+function totalPaye(ops, key, choix){ return cents(ops.filter(t => { const f = facturesDe(t, choix); return f.length === 1 && f[0] === key; }).reduce((s, t) => s + (+t.montant || 0), 0)); }
+async function revaloPaiements(sess, from, choix){
+  const annee = +from.slice(0, 4);
+  // un complément peut suivre un virement plus ancien : on lit depuis le début de l'année précédente, on n'affiche que la période
+  const ops = (await listOperations(annee - 1 + "-01-01T00:00:00.000Z", "credit")).filter(estVille);
+  const vus = ops.filter(t => parisDay(t.date) >= from);
+  const annees = [...new Set(vus.flatMap(t => facturesDe(t, choix)).map(k => k.slice(2, 6)).filter(Boolean))], fac = new Map(), liste = [];
+  for (const a of annees) for (const f of await sess.facturesAnnee(a)) { fac.set(its.facKey(f.numero), f); liste.push(f); }
+  return vus.map(t => {
+    const keys = facturesDe(t, choix), f = keys.length === 1 ? fac.get(keys[0]) : null;
+    const o = { id: t.id, date: parisDay(t.date), montant: +t.montant, reference: t.reference, libelle: t.libelle, justificatifs: t.justificatifs, facture: keys.length === 1 ? (f ? f.numero : keys[0]) : "", choisie: !!(choix && choix[t.id]) };
+    if (keys.length !== 1) Object.assign(o, { etat: "verifier", motif: keys.length ? "plusieurs factures dans la référence" : "aucun n° de facture dans la référence" });
+    else {
+      o.paye = totalPaye(ops, keys[0], choix);
+      Object.assign(o, its.diagRevalo(f, o.paye));
+      if (f) Object.assign(o, { bc: f.bc, objet: f.objet, ttc: f.ttc, regle: f.regle });
+    }
+    if (o.etat === "verifier") {   // référence tronquée par la Ville (« F-2026-20 » pour F-2026-208) : factures dont le montant colle
+      const debut = keys.length === 1 ? keys[0] : "";
+      o.suggestions = liste.filter(x => x !== f && !/avoir/i.test(x.etat) && (!debut || its.facKey(x.numero).startsWith(debut)) && ["revaloriser", "regler", "ok"].includes(its.diagRevalo(x, +t.montant).etat)).slice(0, 4).map(x => ({ numero: x.numero, ttc: x.ttc }));
+    }
+    return o;
+  }).sort((a, b) => b.date.localeCompare(a.date) || String(b.facture).localeCompare(String(a.facture), "fr", { numeric: true }));
+}
+let revaloFile = Promise.resolve();   // une seule facture à la fois : un double clic ne peut pas ajouter deux lignes
+function revaloTraiter(sess, id, numero, choix, verifier){
+  const p = revaloFile.then(async () => {
+    const t = (await qonto("/transactions/" + id)).transaction || {};
+    const depuis = new Date(t.settled_at || Date.now()).getUTCFullYear() - 1 + "-01-01T00:00:00.000Z";
+    const ops = (await listOperations(depuis, "credit")).filter(estVille), op = ops.find(x => x.id === id);
+    if (!op) throw Object.assign(new Error("Ce paiement n'est pas un virement reçu de la Ville de Paris."), { status: 400 });
+    const key = its.facKey(numero);
+    return its.revaloriser(sess, { numero, montant: +op.montant, paye: totalPaye(ops, key, Object.assign({}, choix, { [id]: numero })), date: parisDay(op.date), reference: op.reference || op.libelle }, { verifier });
+  });
+  revaloFile = p.catch(() => {});
+  return p;
 }
 async function listEinvoices(){
   const out = [];
@@ -200,7 +245,7 @@ http.createServer(async (req, res) => {
     const chunks = []; let size = 0;
     for await (const c of req) { size += c.length; if (size > 15 * 1024 * 1024) return send(res, origin, 413, { error: "Fichier trop lourd pour Qonto (15 Mo maximum)." }); chunks.push(c); }
     if (!size) return send(res, origin, 400, { error: "Fichier vide." });
-    try { return send(res, origin, 200, await attachToTransaction(id, Buffer.concat(chunks), type, name, url.searchParams.get("force") === "1")); }
+    try { return send(res, origin, 200, await attachToTransaction(id, Buffer.concat(chunks), type, name, url.searchParams.get("force") === "1", url.searchParams.get("unique") === "1")); }
     catch (e) { return send(res, origin, e.status === 404 ? 404 : 502, { error: e.status === 401 ? "Clé API Qonto refusée : vérifiez QONTO_LOGIN et QONTO_SECRET_KEY." : e.status === 404 ? "Opération introuvable dans Qonto." : (e.message || "Qonto injoignable.") }); }
   }
   if (url.pathname.startsWith("/chorus/")) {
@@ -232,6 +277,19 @@ http.createServer(async (req, res) => {
       if (url.pathname === "/its/analyse") return send(res, origin, 200, await its.analyse(sess));
       if (url.pathname === "/its/piece") return send(res, origin, 200, await its.piece(sess, String(b.kind || ""), { facture: String(b.facture || ""), devis: String(b.devis || ""), intervention: String(b.intervention || "") }));
       if (url.pathname === "/its/facturer") return send(res, origin, 200, await its.facturer(sess, b.bc, b.devisRef, { verifier: !!b.verifier }));
+      if (url.pathname.startsWith("/its/revalo")) {
+        if (!QONTO_LOGIN || !QONTO_SECRET_KEY) return send(res, origin, 501, { error: "Clé API Qonto absente : ajoutez QONTO_LOGIN et QONTO_SECRET_KEY dans Render." });
+        if (url.pathname === "/its/revalo-paiements") {
+          const from = String(b.from || ""); if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) return send(res, origin, 400, { error: "Date de début (AAAA-MM-JJ) requise." });
+          return send(res, origin, 200, { paiements: await revaloPaiements(sess, from, b.choix && typeof b.choix === "object" ? b.choix : {}) });
+        }
+        if (url.pathname === "/its/revaloriser") {
+          const id = String(b.transaction || ""); if (!/^[0-9a-f-]{36}$/i.test(id)) return send(res, origin, 400, { error: "Opération Qonto invalide." });
+          // 500 et non 502 : l'appli relance d'elle-même les 502 (service en veille), pas un refus survenu en cours d'écriture
+          try { return send(res, origin, 200, await revaloTraiter(sess, id, String(b.facture || ""), b.choix && typeof b.choix === "object" ? b.choix : {}, !!b.verifier)); }
+          catch (e) { e.status = [400, 409].includes(e.status) ? e.status : 500; throw e; }
+        }
+      }
       return send(res, origin, 404, { error: "Introuvable" });
     } catch (e) { console.error("its", e.message); return send(res, origin, e.status || 502, { error: e.message || "ITS injoignable." }); }
   }

@@ -189,7 +189,7 @@ a.tname{color:var(--accent)}
 .tabs button[data-tab="qonto"]{--tc:var(--c-qonto);--ts:var(--c-qonto-soft)}
 .tabs button[data-tab="onedrive"]{--tc:var(--c-onedrive);--ts:var(--c-onedrive-soft)}
 .tabs button[data-tab="gmail"]{--tc:var(--c-gmail);--ts:var(--c-gmail-soft)}
-.tabs button[data-tab="ventes"]{--tc:var(--c-ventes);--ts:var(--c-ventes-soft)}
+.tabs button[data-tab="ventes"],.tabs button[data-tab="revalo"]{--tc:var(--c-ventes);--ts:var(--c-ventes-soft)}
 .tabs button[data-group="afaire"]{--tc:var(--c-afaire);--ts:var(--c-afaire-soft)}
 .tabs button[data-group="accueil"]{--tc:var(--c-afaire);--ts:var(--c-afaire-soft)}
 .tabs button[data-group="achats"]{--tc:var(--c-photos);--ts:var(--c-photos-soft)}
@@ -202,12 +202,14 @@ body[data-tab="photos"]{--accent:var(--c-photos);--accent-soft:var(--c-photos-so
 body[data-tab="qonto"]{--accent:var(--c-qonto);--accent-soft:var(--c-qonto-soft)}
 body[data-tab="onedrive"]{--accent:var(--c-onedrive);--accent-soft:var(--c-onedrive-soft)}
 body[data-tab="gmail"]{--accent:var(--c-gmail);--accent-soft:var(--c-gmail-soft)}
-body[data-tab="ventes"]{--accent:var(--c-ventes);--accent-soft:var(--c-ventes-soft)}
+body[data-tab="ventes"],body[data-tab="revalo"]{--accent:var(--c-ventes);--accent-soft:var(--c-ventes-soft)}
 body[data-tab="afaire"],body[data-tab="accueil"]{--accent:var(--c-afaire);--accent-soft:var(--c-afaire-soft)}
 body[data-tab="banque"]{--accent:var(--c-qonto);--accent-soft:var(--c-qonto-soft)}
 .subtabs{grid-template-columns:repeat(5,1fr);margin-top:-6px;background:transparent;padding:0}
+#rvList .rh{white-space:normal}
+.subtabs2{grid-template-columns:repeat(2,1fr)!important}.regbar.rvbar{grid-template-columns:1fr auto auto}@media (max-width:600px){.regbar.rvbar{grid-template-columns:1fr 1fr}}
 .subtabs button{font-weight:500;font-size:14px;padding:7px 6px}
-body:not([data-group="achats"]) .tab-achats,body:not([data-tab="afaire"]) .tab-afaire,body:not([data-tab="accueil"]) .tab-accueil,body:not([data-tab="banque"]) .tab-banque,body:not([data-tab="registre"]) .tab-registre{display:none!important}
+body:not([data-group="ventes"]) .tab-gventes,body:not([data-tab="revalo"]) .tab-revalo,body:not([data-group="achats"]) .tab-achats,body:not([data-tab="afaire"]) .tab-afaire,body:not([data-tab="accueil"]) .tab-accueil,body:not([data-tab="banque"]) .tab-banque,body:not([data-tab="registre"]) .tab-registre{display:none!important}
 .regbar.ar{grid-template-columns:2fr repeat(5,minmax(0,1fr))}@media (max-width:900px){.regbar.ar{grid-template-columns:1fr 1fr}.regbar.ar input{grid-column:1/-1}}
 .todo{display:flex;flex-direction:column;gap:8px}
 .todo a.trow{display:flex;flex-direction:row;align-items:center;text-align:left;gap:12px;text-decoration:none;color:inherit;cursor:pointer}
@@ -322,6 +324,11 @@ details.solve>summary::-webkit-details-marker{display:none}details.solve>summary
     <button type="button" role="tab" id="tabGmail" data-tab="gmail" aria-controls="mailBox" aria-selected="false">Mails Gmail</button>
     <button type="button" role="tab" id="tabQonto" data-tab="qonto" aria-controls="qontoBox" aria-selected="false">E-factures Qonto</button>
     <button type="button" role="tab" id="tabRegistre" data-tab="registre" aria-controls="achRegBox" aria-selected="false">Toutes les factures</button>
+  </nav>
+
+  <nav class="tabs subtabs subtabs2 tab-gventes" id="subtabsVentes" role="tablist" aria-label="Ventes">
+    <button type="button" role="tab" id="tabBc" data-tab="ventes" aria-controls="ventesBox" aria-selected="false">Bons de commande et factures</button>
+    <button type="button" role="tab" id="tabRevalo" data-tab="revalo" aria-controls="revaloBox" aria-selected="false">Revalorisation</button>
   </nav>
 
   <section class="track tab-accueil" id="accueilBox" aria-labelledby="acTitle">
@@ -492,6 +499,23 @@ details.solve>summary::-webkit-details-marker{display:none}details.solve>summary
       <div class="hint">Les statuts Chorus des factures déposées sont relus une fois par jour, à partir de 8 h (une fois par semaine pour une facture en paiement). Refusée, rejetée, suspendue, à recycler ou annulée = pastille rouge.</div>
       <div class="row" style="align-items:center;gap:8px"><button class="btn small" id="chorusSweep" type="button">Relire les statuts Chorus</button><a class="btn ghost small" id="bcChorus" href="#" target="_blank" rel="noopener">Chorus Pro</a><span class="hint">Le certificat de dépôt ne s'obtient que sur le site Chorus Pro.</span></div>
     </details>
+  </section>
+
+  <section class="track tab-revalo" id="revaloBox" hidden aria-labelledby="rvTitle">
+    <div class="qhead"><div class="label" id="rvTitle">Paiements reçus de la Ville de Paris</div><button class="btn ghost small" id="rvRefresh" type="button">Actualiser</button></div>
+    <div class="regbar rvbar" role="group" aria-labelledby="rvTitle">
+      <input id="rvQ" type="search" placeholder="N° facture, BC, adresse, montant…" aria-label="Rechercher un paiement">
+      <select id="rvSt" aria-label="Statut"><option value="afaire">À traiter</option><option value="verifier">À vérifier</option><option value="fait">Terminés</option><option value="">Tous</option></select>
+      <label class="rf">Depuis le <input id="rvFrom" type="date" aria-label="Paiements reçus depuis le"></label>
+    </div>
+    <div class="vbar">
+      <div class="ibcount" id="rvCount">…</div>
+      <button class="btn primary" id="rvGo" type="button" disabled>Revaloriser et classer</button>
+    </div>
+    <div class="hint">Pour chaque paiement coché : ligne « Revalorisation du marché » et règlement dans ITS, PDF joint au virement sur Qonto, facture rangée dans Ventes › VILLE DE PARIS, ligne ajoutée au tableau Achats-Ventes. Rien n'est modifié sans ce clic.</div>
+    <div class="hint" id="rvMsg" role="status"></div>
+    <div class="bclog" id="rvLog" hidden></div>
+    <div class="reglist" id="rvList"></div>
   </section>
 
   <div class="actions tab-photos">
@@ -673,6 +697,7 @@ details.solve>summary::-webkit-details-marker{display:none}details.solve>summary
 <script src="config.js"></script>
 <script src="app.js"></script>
 <script src="ventes.js"></script>
+<script src="revalo.js"></script>
 <script src="achats-registre.js"></script>
 <script src="accueil.js"></script>
 <script>
