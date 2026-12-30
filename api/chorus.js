@@ -88,7 +88,7 @@ async function dejaDeposee(numero){
   const N = numero.toUpperCase(), out = [];
   const dp = await search("cpro/factures/v1/rechercher/demandePaiement", { numeroFacture: numero, roleUtilisateur: "FOURNISSEUR" });
   for (const f of dp.listeDemandePaiement || []) if (String(f.numeroDemandePaiement || f.numeroFacture || "").trim().toUpperCase() === N)
-    out.push({ id: f.idDemandePaiement, numero: f.numeroDemandePaiement, statut: f.etatCourant || "", dateDepot: f.dateDepot || "", type: f.typeDemandePaiement || "" });
+    out.push({ id: f.idDemandePaiement, numero: f.numeroDemandePaiement, statut: f.etatCourant || "", dateDepot: f.dateDepot || "", type: f.typeDemandePaiement || "", motif: String(f.commentaireEtatCourant || "").trim() });
   const fo = await search("cpro/factures/v1/rechercher/fournisseur", { numeroFacture: numero });
   for (const f of fo.listeFactures || []) if (String(f.numeroFacture || "").trim().toUpperCase() === N)
     out.push({ id: f.idFacture, numero: f.numeroFacture, statut: f.statut || f.statutFacture || "", dateDepot: f.dateDepot || "" });
@@ -191,7 +191,26 @@ async function deposer(b){
     numeroChorus: r.numeroFactureTravaux, statut: r.statutFactureTravaux, dateDepot: r.dateDepotFactureTravaux, empreinteCertificatDepot: r.empreinteCertificatDepot || "" };
 }
 
-// Factures déjà déposées (pour suivi) : statut d'une facture par numéro
-async function statut(numero){ return { numeroFacture: numero, factures: await dejaDeposee(numero) }; }
+// Motif d'un rejet, d'une suspension… : commentaire laissé par le destinataire dans l'historique des statuts (« Suivi de traitement » du site)
+const BLOQUE = /SUSPEN|REJET|REFUS|RECYCL|ANNUL/i;
+async function motifHistorique(id, statutCourant){
+  const h = await call("cpro/factures/v1/consulter/historique", { idFacture: id });
+  const list = ((h.historiquesDesStatuts || {}).histoStatut || []).filter(x => String(x.histoStatutCommentaire || "").trim());
+  const memes = list.filter(x => x.histoStatutCode === statutCourant), choix = memes.length ? memes : list.filter(x => BLOQUE.test(x.histoStatutCode || ""));
+  // le passage le plus récent dans ce statut
+  choix.sort((a, b) => (Date.parse(b.histoStatutDatePassage) || 0) - (Date.parse(a.histoStatutDatePassage) || 0) || (+b.histoStatutId || 0) - (+a.histoStatutId || 0));
+  return choix.length ? { motif: String(choix[0].histoStatutCommentaire).trim(), motifDate: choix[0].histoStatutDatePassage || "" } : {};
+}
+
+// Factures déjà déposées (pour suivi) : statut d'une facture par numéro, avec le motif si elle est rejetée, suspendue…
+async function statut(numero){
+  const factures = await dejaDeposee(numero);
+  for (const f of factures) {
+    if (!BLOQUE.test(f.statut) || !f.id) continue;
+    try { const m = await motifHistorique(f.id, f.statut); if (m.motif) Object.assign(f, m); else f.motif = f.motif || ""; }
+    catch (e) { f.motif = f.motif || ""; if (!f.motif) f.motifErreur = e.message; }   // le statut reste utile même sans le motif
+  }
+  return { numeroFacture: numero, factures };
+}
 
 module.exports = { configured, test, deposer, statut, SANDBOX };

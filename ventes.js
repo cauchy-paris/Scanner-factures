@@ -475,7 +475,7 @@ function regDot(r){
   if (pi && pi.complet) return ["v", "Payée sur Qonto le " + new Date(pi.date).toLocaleDateString("fr-FR") + " : " + eur(pi.montant) + (pi.rev ? " (revalorisée)" : "") + (pi.attente ? ", virement en cours" : "")];
   if (pi) return ["o", "Payée en partie sur Qonto : " + eur(pi.montant) + " reçus, reste " + eur(pi.reste)];
   const ci = r.fac ? chorusInfo(r) : null;
-  if (ci && ci.statut && CHORUS_ROUGE.test(ci.statut)) return ["r", "Chorus : facture " + chorusLib(ci.statut).toLowerCase()];
+  if (ci && ci.statut && CHORUS_ROUGE.test(ci.statut)) return ["r", "Chorus : facture " + chorusLib(ci.statut).toLowerCase() + (motifChorus(ci) ? " · " + motifChorus(ci) : "")];
   const cl = ci && ci.statut ? " (Chorus : " + chorusLib(ci.statut).toLowerCase() + ")" : "";
   if (!e) return ec > 0.02 ? ["r", "Écart de " + eur(ec) + " entre BC et facture"] : ci && ci.trouve === false ? ["o", "Facture ITS pas trouvée sur Chorus"] : ["v", "Facture ITS déposée avant l'appli" + cl];
   const st = e.statut || "nouveau";
@@ -505,11 +505,13 @@ function regBody(r, dot){
   if (pi) chips.append(chip((pi.complet ? "Payée" : "Payée en partie") + " · " + eur(pi.montant) + " le " + new Date(pi.date).toLocaleDateString("fr-FR") + (pi.rev ? " · revalorisée" + (pi.du ? " +" + (Math.round((pi.montant / pi.du - 1) * 1000) / 10).toString().replace(".", ",") + " %" : "") : ""), pi.complet ? "ok" : "warn"));
   const ci = r.fac ? chorusInfo(r) : null;
   if (ci && ci.statut) chips.append(chip("Chorus : " + chorusLib(ci.statut) + (ci.verifieLe ? " (lu le " + new Date(ci.verifieLe).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) + ")" : ""), CHORUS_ROUGE.test(ci.statut) ? "err" : "ok"));
+  const mc = motifChorus(ci);
   if (e && ["depose", "range"].includes(e.statut) && e.certificat === false) chips.append(chip("Certificat de dépôt : à récupérer plus tard sur le site Chorus", "", "Non bloquant : la facture est traitée"));
   if (e && e.chorus && e.chorus.avant) chips.append(chip("Déposée avant l'appli"));
   if (e && e.chorus && e.chorus.numero) chips.append(chip("Chorus " + e.chorus.numero));
   if (e && e.dossier && e.dossier.url) { const a = document.createElement("a"); a.href = e.dossier.url; a.target = "_blank"; a.rel = "noopener"; a.className = "pill"; a.textContent = "Dossier : " + (e.dossier.lieu || "ouvrir"); chips.append(a); }
   out.push(chips);
+  if (mc && !dot[1].endsWith(mc)) { const m = document.createElement("div"); m.className = "motif"; m.textContent = "Chorus : facture " + chorusLib(ci.statut).toLowerCase() + " · " + mc; out.push(m); }
   if (r.objet) { const o = document.createElement("div"); o.className = "sub"; o.textContent = r.objet; out.push(o); }
   if (e && e.motif && e.motif !== dot[1] && !dot[1].endsWith(e.motif)) out.push(motifLine(e.motif));
   out.push(pieceBar({ bc: r.pdf, devis: r.devis, fac: r.fac, objet: r.objet }));
@@ -564,7 +566,7 @@ function renderRegistre(){
     if (!isNaN(mtMin) && (mt == null || mt < mtMin - 0.004)) return false;
     if (!isNaN(mtMax) && (mt == null || mt > mtMax + 0.004)) return false;
     if (!mots.length) return true;
-    const txt = norm([r.bc, r.fac, r.devis, r.objet, r.date, r.date.split("-").reverse().join("/"), (REG_ST[r.grp] || [r.st])[0], r.extra, paieInfo(r) ? "payee paye" : ""].join(" "));
+    const txt = norm([r.bc, r.fac, r.devis, r.objet, r.date, r.date.split("-").reverse().join("/"), (REG_ST[r.grp] || [r.st])[0], r.extra, paieInfo(r) ? "payee paye" : "", (chorusInfo(r) || {}).motif].join(" "));
     return mots.every(m => motOk(r, txt, m));
   });
   const nf = [dotf, mois, du, au, src, pc, $("regMin").value, $("regMax").value, stf, q].filter(Boolean).length;
@@ -589,6 +591,8 @@ function renderRegistre(){
     const dt = document.createElement("span"); dt.className = "dot " + r.dot[0]; dt.title = r.dot[1]; dt.setAttribute("role", "img"); dt.setAttribute("aria-label", r.dot[1]);
     head.push(dt, " ", r.fac ? Object.assign(document.createElement("b"), { textContent: r.fac }) : Object.assign(document.createElement("span"), { className: "nf", textContent: "Non facturé" }), " · BC " + r.bc);
     const pi = paieInfo(r); if (pi) head.push(" ", chip(pi.complet ? "Payée" : "Payée en partie", pi.complet ? "ok" : "warn"));
+    const ci = r.fac && r.dot[0] === "r" ? chorusInfo(r) : null, mc = motifChorus(ci);
+    if (mc && r.dot[1].endsWith(mc)) head.push(Object.assign(document.createElement("span"), { className: "rj", textContent: chorusLib(ci.statut) + " · " + mc }));
     box.append(regItem("v:" + r.bc + ":" + r.fac, head, r.ttc != null ? eur(r.ttc) : r.facTtc != null ? eur(r.facTtc) : "", regBody(r, r.dot)));
   }
   if (rows.length > 150) { const p = document.createElement("div"); p.className = "hint"; p.textContent = "150 premières lignes affichées : précisez la recherche."; box.append(p); }
@@ -624,6 +628,11 @@ function chorusInfo(r){
   const c = bcLedger && bcLedger.chorusFac && bcLedger.chorusFac[r.fac];
   if (c) return c;
   const e = r.e; return e && e.chorus && e.chorus.statut ? { statut: e.chorus.statut, trouve: true } : null;
+}
+// Motif donné par la Ville sur Chorus (rejet, suspension…) ; "" tant qu'il n'a pas été lu
+function motifChorus(c){
+  if (!c || !c.statut || !CHORUS_ROUGE.test(c.statut) || c.motif === undefined) return "";
+  return c.motif ? "motif : " + c.motif : c.motifErreur ? "motif illisible pour le moment, nouvel essai à la prochaine lecture" : "aucun motif indiqué sur Chorus";
 }
 /* ---------- Paiements reçus sur Qonto (lecture seule, relais /qonto/encaissements) ---------- */
 let qontoPaie = null;   // { "F-2026-147": { montant, date, rev, n } }
@@ -661,7 +670,7 @@ async function actualiserChorus(force){
     const now = new Date(), cf = bcLedger.chorusFac = bcLedger.chorusFac || {};
     const h8 = new Date(now); h8.setHours(8, 0, 0, 0); if (now < h8) h8.setDate(h8.getDate() - 1);
     const due = regRows().filter(r => r.fac && r.grp === "depose").map(r => ({ n: r.fac, c: cf[r.fac] }))
-      .filter(x => force || !x.c || Date.parse(x.c.verifieLe || 0) < (x.c.statut && CHORUS_FINAL.test(x.c.statut) ? h8 - 6 * 86400e3 : +h8))
+      .filter(x => force || !x.c || (CHORUS_ROUGE.test(x.c.statut || "") && x.c.motif === undefined) || Date.parse(x.c.verifieLe || 0) < (x.c.statut && CHORUS_FINAL.test(x.c.statut) ? h8 - 6 * 86400e3 : +h8))
       .sort((a, b) => String((a.c || {}).verifieLe || "").localeCompare(String((b.c || {}).verifieLe || "")))
       .slice(0, 200);
     if (!due.length) return;
@@ -670,8 +679,13 @@ async function actualiserChorus(force){
       try {
         const j = await (await relay("/chorus/statut?numero=" + encodeURIComponent(x.n), await getToken())).json();
         const f = (j.factures || [])[0];
-        const prev = cf[x.n] && cf[x.n].statut;
-        cf[x.n] = { statut: f ? f.statut || "" : "", trouve: !!f, verifieLe: new Date().toISOString(), depuis: f && prev === f.statut ? (cf[x.n].depuis || "") : new Date().toISOString() };
+        const old = cf[x.n] || {}, prev = old.statut;
+        cf[x.n] = { statut: f ? f.statut || "" : "", trouve: !!f, verifieLe: new Date().toISOString(), depuis: f && prev === f.statut ? (old.depuis || "") : new Date().toISOString() };
+        if (f && CHORUS_ROUGE.test(f.statut || "") && f.motif !== undefined) {
+          // lecture du motif en échec : on garde celui déjà connu pour ce statut
+          if (!f.motif && f.motifErreur && old.motif && prev === f.statut) Object.assign(cf[x.n], { motif: old.motif, motifDate: old.motifDate || "" });
+          else Object.assign(cf[x.n], { motif: f.motif, motifDate: f.motifDate || "" }, f.motifErreur ? { motifErreur: f.motifErreur } : {});
+        }
         n++;
         if (n % 10 === 0) renderRegistre();
       } catch(x2) { bcProgress.unshift("Statuts Chorus : lecture interrompue (" + (x2.message || x2) + ")"); break; }
