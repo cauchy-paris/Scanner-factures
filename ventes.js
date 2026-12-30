@@ -674,10 +674,13 @@ async function actualiserChorus(force){
       .sort((a, b) => String((a.c || {}).verifieLe || "").localeCompare(String((b.c || {}).verifieLe || "")))
       .slice(0, 200);
     if (!due.length) return;
-    let n = 0;
+    let n = 0, rates = 0;
+    const lire = async num => (await relay("/chorus/statut?numero=" + encodeURIComponent(num), await getToken())).json();
     for (const x of due) {
       try {
-        const j = await (await relay("/chorus/statut?numero=" + encodeURIComponent(x.n), await getToken())).json();
+        // Chorus répond parfois « 500 Erreur interne » au hasard : un nouvel essai suffit en général
+        const j = await lire(x.n).catch(async () => { await new Promise(ok => setTimeout(ok, 2000)); return lire(x.n); });
+        rates = 0;
         const f = (j.factures || [])[0];
         const old = cf[x.n] || {}, prev = old.statut;
         cf[x.n] = { statut: f ? f.statut || "" : "", trouve: !!f, verifieLe: new Date().toISOString(), depuis: f && prev === f.statut ? (old.depuis || "") : new Date().toISOString() };
@@ -688,7 +691,7 @@ async function actualiserChorus(force){
         }
         n++;
         if (n % 10 === 0) renderRegistre();
-      } catch(x2) { bcProgress.unshift("Statuts Chorus : lecture interrompue (" + (x2.message || x2) + ")"); break; }
+      } catch(x2) { if (++rates < 3) continue; bcProgress.unshift("Statuts Chorus : lecture interrompue (" + (x2.message || x2) + ")"); break; }
     }
     if (n) { await saveBcLedger(); renderVentes(); }
   } finally { chorusSweeping = false; }
