@@ -10,6 +10,8 @@ const RV_LEDGER = "revalorisations.json";
 const RV_ETAPES = [["its", "ITS"], ["qonto", "Justificatif Qonto"], ["onedrive", "OneDrive"], ["tableau", "Tableau"]];
 // Règle de Farid (07/12/2026) : l'historique des factures 2025 et avant n'est pas régularisé
 const RV_ANNEE_MIN = 2026;
+// Règle de Farid (30/12/2026) : virements reçus en 2026 et après seulement, jamais ceux de 2025
+const RV_DEPUIS = "2026-01-01";
 let rv = { list: null, reg: null, busy: false, at: 0 }, rvChoice = {};
 const rvLog = [];
 
@@ -23,9 +25,11 @@ async function rvSave(id, patch){
 const rvEntry = p => (rv.reg && rv.reg.paiements[p.id]) || {};
 const rvChoix = () => Object.fromEntries(Object.entries((rv.reg && rv.reg.paiements) || {}).filter(([, e]) => e.choix).map(([id, e]) => [id, e.choix]));
 const rvHorsPeriode = p => { const m = /^F-(\d{4})-/.exec(p.facture || ""); return !!m && +m[1] < RV_ANNEE_MIN; };
+// Facture de 2025 payée en 2026 sans justificatif : on joint son PDF sur Qonto, rien d'autre
+const rvJoindre = p => rvHorsPeriode(p) && !p.justificatifs && !rvEntry(p).qonto;
 const rvFini = p => RV_ETAPES.every(([k]) => rvEntry(p)[k]);
 function rvGroupe(p){
-  if (rvFini(p) || rvHorsPeriode(p)) return "fait";
+  if (rvFini(p) || (rvHorsPeriode(p) && !rvJoindre(p))) return "fait";
   if (p.etat === "verifier") return "verifier";
   // traité avant cet onglet (ITS à jour et justificatif présent) : terminé, sauf si une étape a été commencée ici
   if (p.etat === "ok" && p.justificatifs && !rvEntry(p).its) return "fait";
@@ -42,7 +46,7 @@ async function rvCharger(){
     await rvLoadReg();
     await loadItsCfg();
     if (!itsServeur()) throw new Error("identifiant ITS à enregistrer dans ⚙ Configuration");
-    rv.list = (await gmailCall("/its/revalo-paiements", { blob: itsCfg.blob, from: $("rvFrom").value, choix: rvChoix() })).paiements || [];
+    rv.list = (await gmailCall("/its/revalo-paiements", { blob: itsCfg.blob, from: $("rvFrom").value < RV_DEPUIS ? RV_DEPUIS : $("rvFrom").value, choix: rvChoix() })).paiements || [];
     rv.at = Date.now(); msg.textContent = "";
   } catch(e) { msg.textContent = "Lecture impossible : " + (e.status ? errText(e) : (e.message || e)); }
   finally { rv.busy = false; rvRender(); }
@@ -104,8 +108,11 @@ async function rvTableau(p, r, fichier){
 async function rvUn(p){
   const step = t => { rvLog.unshift((p.facture || "?") + " : " + t); rvRender(); };
   const fait = () => new Date().toISOString();
-  step("lecture et mise à jour d'ITS…");
-  const r = await gmailCall("/its/revaloriser", { blob: itsCfg.blob, transaction: p.id, facture: p.facture, choix: rvChoix() });
+  const joindre = rvJoindre(p), aRevaloriser = !joindre && p.etat === "revaloriser";
+  step(p.etat === "ok" || joindre ? "lecture de la facture dans ITS…" : "lecture et mise à jour d'ITS…");
+  // noté avant d'écrire : si la suite est coupée après l'ajout de la ligne, la relance sait que le règlement reste à saisir
+  if (aRevaloriser && !rvEntry(p).debut) await rvSave(p.id, { facture: p.facture, debut: fait() });
+  const r = await gmailCall("/its/revaloriser", { blob: itsCfg.blob, transaction: p.id, facture: p.facture, choix: rvChoix(), joindre, reprise: !!rvEntry(p).debut });
   for (const t of r.etapes || []) step(t);
   let e = rvEntry(p);
   const modifie = !!(r.modifie || (e.its && e.its.modifie));
@@ -123,6 +130,7 @@ async function rvUn(p){
     }
     e = await rvSave(p.id, { qonto: { le: fait() } });
   }
+  if (joindre) { Object.assign(p, { justificatifs: 1 }); return; }
   if (!e.onedrive) {
     const f = await rvRanger(p, blob, modifie);
     step(f.nom + (f.nouveau ? " rangé dans Ventes › VILLE DE PARIS" : " était déjà dans Ventes › VILLE DE PARIS"));
@@ -138,8 +146,8 @@ async function rvTraiter(sel){
   if (!sel.length || rv.busy) return;
   const total = sel.reduce((s, p) => s + p.montant, 0);
   if (!confirm("Traiter " + sel.length + " paiement" + (sel.length > 1 ? "s" : "") + " de la Ville de Paris (" + eur(total) + ") ?\n\n" +
-    sel.slice(0, 15).map(p => p.facture + " : " + (p.etat === "revaloriser" ? eur(p.ttc) + " → " + eur(p.paye) + " (+" + eur(p.ecart) + ")" : eur(p.montant) + ", sans revalorisation")).join("\n") + (sel.length > 15 ? "\n… et " + (sel.length - 15) + " autres" : "") +
-    "\n\nLes factures sont modifiées dans ITS et marquées réglées.")) return;
+    sel.slice(0, 15).map(p => p.facture + " : " + (p.etat === "revaloriser" && !rvJoindre(p) ? eur(p.ttc) + " → " + eur(p.paye) + " (+" + eur(p.ecart) + ")" : eur(p.montant) + (p.etat === "ok" || rvJoindre(p) ? ", ITS inchangé, facture à joindre" : ", sans revalorisation"))).join("\n") + (sel.length > 15 ? "\n… et " + (sel.length - 15) + " autres" : "") +
+    (sel.some(p => p.etat !== "ok" && !rvJoindre(p)) ? "\n\nLes factures à revaloriser ou à régler sont modifiées dans ITS." : "\n\nRien n'est modifié dans ITS.") )) return;
   rv.busy = true; rvRender();
   let ok = 0, ko = 0;
   try {
@@ -149,7 +157,8 @@ async function rvTraiter(sel){
       catch(x) {
         const m = x.status ? errText(x) : (x.message || String(x)); ko++;
         rvLog.unshift((p.facture || "?") + " : ARRÊTÉ. " + m);
-        await rvSave(p.id, { erreur: m }).catch(() => {});
+        // 409 = refusé avant toute écriture dans ITS : il n'y a rien à reprendre
+        await rvSave(p.id, x.status === 409 ? { erreur: m, debut: "" } : { erreur: m }).catch(() => {});
         if (x.code === "signed_out") break;
       }
       rvRender();
@@ -168,13 +177,14 @@ async function rvChoisir(p, numero){
 function rvEtat(p){
   const e = rvEntry(p);
   if (rvFini(p)) return ["v", "Terminé : ITS, Qonto, OneDrive et tableau à jour", "Terminé", "ok"];
-  if (rvHorsPeriode(p)) return ["g", "Facture " + p.facture.slice(2, 6) + " : historique non régularisé (votre règle du 07/12)", "Historique", ""];
+  if (rvHorsPeriode(p) && !rvJoindre(p)) return ["g", "Facture " + p.facture.slice(2, 6) + " : historique non régularisé (votre règle du 07/12)", "Historique", ""];
   if (e.erreur) return ["r", "Arrêté : " + e.erreur, "Arrêté", "err"];
   if (p.etat === "verifier") return ["r", p.motif.charAt(0).toUpperCase() + p.motif.slice(1), "À vérifier", "err"];
+  if (rvJoindre(p)) return ["o", "Facture " + p.facture.slice(2, 6) + " à joindre sur Qonto, ITS ne sera pas modifié", "À joindre", "warn"];
   if (e.its) return ["o", "Commencé : il reste " + RV_ETAPES.filter(([k]) => !e[k]).map(x => x[1]).join(", "), "À terminer", "warn"];
   if (p.etat === "revaloriser") return ["o", "Revalorisation de " + eur(p.ecart) + " TTC à ajouter (+" + (Math.round(p.ecart / p.ttc * 1000) / 10).toString().replace(".", ",") + " %)", "+ " + eur(p.ecart), "warn"];
-  if (p.etat === "regler") return ["o", "Montant identique à la facture : règlement à enregistrer dans ITS", "Règlement à saisir", "warn"];
-  if (!p.justificatifs) return ["o", "ITS à jour, facture à joindre sur Qonto et à classer", "À classer", "warn"];
+  if (p.etat === "regler") return ["o", "Montant identique à la facture : règlement à enregistrer dans ITS, sauf si elle est déjà revalorisée", "Règlement à saisir", "warn"];
+  if (!p.justificatifs) return ["o", "Déjà à jour dans ITS, qui ne sera pas modifié : facture à joindre sur Qonto et à classer", "À joindre", "warn"];
   return ["v", "ITS à jour et virement justifié", "Déjà traité", "ok"];
 }
 function rvBody(p, et){
@@ -193,7 +203,7 @@ function rvBody(p, et){
   if (rvGroupe(p) === "verifier") {
     for (const s of p.suggestions || []) acts.append(mkBtn("C'est " + s.numero + " (" + eur(s.ttc) + ")", () => rvChoisir(p, s.numero), rv.busy));
     acts.append(mkBtn("Indiquer la facture…", () => { const n = prompt("Quelle facture ce paiement de " + eur(p.montant) + " règle-t-il ?", p.facture || "F-" + p.date.slice(0, 4) + "-"); if (n) rvChoisir(p, n); }, rv.busy));
-  } else if (!rvHorsPeriode(p) && !rvFini(p)) acts.append(mkBtn(rvGroupe(p) === "fait" ? "Compléter le classement et le tableau" : "Traiter ce paiement", () => rvTraiter([p]), rv.busy));
+  } else if (rvJoindre(p) || (!rvHorsPeriode(p) && !rvFini(p))) acts.append(mkBtn(rvGroupe(p) === "fait" ? "Compléter le classement et le tableau" : p.etat === "ok" || rvJoindre(p) ? "Joindre la facture sur Qonto" : "Traiter ce paiement", () => rvTraiter([p]), rv.busy));
   if (acts.childNodes.length) out.push(acts);
   return out;
 }
@@ -234,8 +244,7 @@ function rvRender(){
   rvGoMaj();
 }
 if ($("rvList")) {
-  // à partir de janvier, garder aussi les derniers paiements de l'année écoulée
-  const d = new Date(); d.setDate(d.getDate() - 60); $("rvFrom").value = ymd(d);
+  $("rvFrom").min = $("rvFrom").value = RV_DEPUIS;
   $("rvFrom").onchange = () => { if ($("rvFrom").value) rvCharger(); };
   $("rvRefresh").onclick = rvCharger;
   $("rvQ").oninput = $("rvSt").onchange = rvRender;

@@ -138,14 +138,14 @@ async function revaloPaiements(sess, from, choix){
   }).sort((a, b) => b.date.localeCompare(a.date) || String(b.facture).localeCompare(String(a.facture), "fr", { numeric: true }));
 }
 let revaloFile = Promise.resolve();   // une seule facture à la fois : un double clic ne peut pas ajouter deux lignes
-function revaloTraiter(sess, id, numero, choix, verifier){
+function revaloTraiter(sess, id, numero, choix, options){
   const p = revaloFile.then(async () => {
     const t = (await qonto("/transactions/" + id)).transaction || {};
     const depuis = new Date(t.settled_at || Date.now()).getUTCFullYear() - 1 + "-01-01T00:00:00.000Z";
     const ops = (await listOperations(depuis, "credit")).filter(estVille), op = ops.find(x => x.id === id);
     if (!op) throw Object.assign(new Error("Ce paiement n'est pas un virement reçu de la Ville de Paris."), { status: 400 });
     const key = its.facKey(numero);
-    return its.revaloriser(sess, { numero, montant: +op.montant, paye: totalPaye(ops, key, Object.assign({}, choix, { [id]: numero })), date: parisDay(op.date), reference: op.reference || op.libelle }, { verifier });
+    return its.revaloriser(sess, { numero, montant: +op.montant, paye: totalPaye(ops, key, Object.assign({}, choix, { [id]: numero })), date: parisDay(op.date), reference: op.reference || op.libelle }, options);
   });
   revaloFile = p.catch(() => {});
   return p;
@@ -286,7 +286,7 @@ http.createServer(async (req, res) => {
         if (url.pathname === "/its/revaloriser") {
           const id = String(b.transaction || ""); if (!/^[0-9a-f-]{36}$/i.test(id)) return send(res, origin, 400, { error: "Opération Qonto invalide." });
           // 500 et non 502 : l'appli relance d'elle-même les 502 (service en veille), pas un refus survenu en cours d'écriture
-          try { return send(res, origin, 200, await revaloTraiter(sess, id, String(b.facture || ""), b.choix && typeof b.choix === "object" ? b.choix : {}, !!b.verifier)); }
+          try { return send(res, origin, 200, await revaloTraiter(sess, id, String(b.facture || ""), b.choix && typeof b.choix === "object" ? b.choix : {}, { verifier: !!b.verifier, joindre: !!b.joindre, reprise: !!b.reprise })); }
           catch (e) { e.status = [400, 409].includes(e.status) ? e.status : 500; throw e; }
         }
       }
